@@ -1,5 +1,5 @@
 'use strict';
-/* FleetCheck R3.10. JSON transport with HTML form fallback, verified cloud save. */
+/* FleetCheck R3.11. JSON transport with HTML form fallback, verified cloud save. */
 const $ = (id) => document.getElementById(id);
 const ITEMS = window.MASTER_P2H.items;
 const P2H_SCHEMA = 'P2H-27-V1';
@@ -52,7 +52,7 @@ function initReferenceDropdowns() {
 }
 
 const state = {
-  view: 'p2h', step: 1, pPhotos: {}, cPhotos: {}, camera: null, passMode:'UNLOADING', passDrafts:{UNLOADING:{photos:{},conditions:{},odorNote:'',id:null,saved:false},LOADING:{photos:{},conditions:{},odorNote:'',id:null,saved:false}},
+  view: 'p2h', step: 1, pPhotos: {}, cPhotos: {}, camera: null, passMode:'UNLOADING', passDrafts:{UNLOADING:{photos:{},conditions:{},notes:{},id:null,saved:false},LOADING:{photos:{},conditions:{},notes:{},id:null,saved:false}},
   stream: null, signatureSigned: false, signing: false, active: false,
   pId: null, cId: null, pSaved: false, cSaved: false, lastPdf: null, historyRecords: [], historyPage: 1, historyPages: 1, historyTotal: 0, historySelected: new Set(), historyReady: false, historyKey: '', bulkCancelled: false, deletionTarget: null
 };
@@ -129,7 +129,7 @@ function renderPassForms(){
     <div class="select-other-field"><label for="${id}-plate">Nomor Polisi Kendaraan yang dicheck *</label><select id="${id}-plate" aria-controls="${id}-plate-other" required><option value="">-- Pilih nomor polisi --</option></select><label class="other-field" id="${id}-plate-other-wrap" for="${id}-plate-other" hidden>Nomor polisi lainnya *<input id="${id}-plate-other" maxlength="24" placeholder="Ketik nomor polisi" disabled></label></div>
     <label>Tanggal Kegiatan *<input id="${id}-date" type="date" required></label><label>Jam Kegiatan *<input id="${id}-time" type="time" required></label>
    </div><div class="section-title"><div><span>02</span><b>Foto Evidence ${title}</b></div><small>5 foto utama wajib</small></div>
-   <div class="notice"><span>📷</span><div><b>Urutan dokumentasi ${title}</b><p>Ambil lima foto utama sesuai urutan kegiatan. Pada Kondisi Dalam Truck, jawab A-D dan ambil foto detail jika Iya.</p></div></div>
+   <div class="notice"><span>📷</span><div><b>Urutan dokumentasi ${title}</b><p>Ambil lima foto utama sesuai urutan kegiatan. Pada Kondisi Dalam Truck, jawab A-D. Jika Iya, isi keterangan dan ambil foto detail.</p></div></div>
    <div id="${id}-photos" class="pass-photo-list"></div>
    <div class="actions"><button type="button" class="btn btn-ghost" id="${id}-new">Form Baru</button><button type="button" class="btn btn-primary" id="${id}-submit">Generate PDF &amp; Simpan →</button></div></section>`;
  }).join('');
@@ -158,33 +158,33 @@ function renderPassPhotos(mode){
   const status=p?'✓ Foto '+p.capturedAt:yes?'Foto wajib karena Iya':answer==='tidak'?'Foto opsional':'Wajib jika Iya / opsional jika Tidak';
   return `<div class="check-row pass-check-row${yes?' is-nok':''}" data-pass-check="${c.key}"><div class="check-row-top"><span class="check-num">${c.letter}</span><div class="check-name">${safe(c.label)} *</div></div>
   <div class="check-controls" role="group" aria-label="${safe(c.letter+'. '+c.label)}">${['ya','tidak'].map(v=>`<label class="radio-label${v==='ya'?' nok':''}"><input type="radio" name="${id}-${c.key}" data-pass-condition="${c.key}" value="${v}" ${answer===v?'checked':''}>${v==='ya'?'Iya':'Tidak'}</label>`).join('')}</div>
-  <div class="photo-row">${photoButton(key,p,true)}<span class="photo-status" ${p?'style="color:#047857"':''}>${safe(status)}</span>${p?`<img class="photo-thumb" src="${p.dataUrl}" alt="${safe(c.detail)}">`:''}</div>
-  ${c.key==='odor'&&yes?`<label class="pass-odor-note field-label">Keterangan Bau *<textarea id="${id}-odor-note" maxlength="150" rows="2" placeholder="Jelaskan kondisi bau">${safe(draft.odorNote)}</textarea></label>`:''}</div>`;
+  ${yes?`<div class="pass-note-field"><label for="${id}-${c.key}-note">Keterangan *</label><input class="check-note" id="${id}-${c.key}-note" data-pass-note="${c.key}" maxlength="150" required placeholder="Jelaskan kondisi yang ditemukan" value="${safe(draft.notes[c.key]||'')}"></div>`:''}
+  <div class="photo-row">${photoButton(key,p,true)}<span class="photo-status" ${p?'style="color:#047857"':''}>${safe(status)}</span>${p?`<img class="photo-thumb" src="${p.dataUrl}" alt="${safe(c.detail)}">`:''}</div></div>`;
  }).join('');
  $(id+'-photos').innerHTML=areas.map((a,i)=>{
   const p=draft.photos[a.key],number=String(i+1).padStart(2,'0');
   const heading=`<div class="pass-evidence-heading"><span class="check-num">${number}</span><b>${safe(a.label)} *</b></div>`;
   if(a.key==='inside')return `<section class="pass-evidence-item pass-inside-card" data-pass-area="inside" aria-labelledby="${id}-inside-title"><div class="pass-evidence-heading"><span class="check-num">${number}</span><b id="${id}-inside-title">${safe(a.label)} *</b></div>
   <div id="${id}-check-section" class="pass-inside-checks" aria-label="Pemeriksaan Kondisi Truck"><div id="${id}-conditions" class="pass-conditions-list">${conditionCards}</div></div></section>`;
-  return `<div class="pass-evidence-item pass-compact-card" data-pass-area="${a.key}">${heading}<div class="pass-compact-action">${p?`<img class="pass-compact-preview" src="${p.dataUrl}" alt="${safe(a.label)}"><small class="pass-photo-meta">✓ ${safe(p.capturedAt)}</small>`:'<small class="pass-photo-meta">Belum ada foto - wajib</small>'}${photoButton(a.key,p)}</div></div>`;
+  return `<div class="photo-card pass-photo-card" data-pass-area="${a.key}"><b>${number}. ${safe(a.label)} *</b>${p?`<img class="photo-big" src="${p.dataUrl}" alt="${safe(a.label)}"><small>${safe(p.capturedAt)}</small>`:'<span style="font-size:34px" aria-hidden="true">📷</span><small>Belum ada foto - wajib</small>'}${photoButton(a.key,p)}</div>`;
  }).join('');
- for(const el of $(id+'-conditions').querySelectorAll('[data-pass-condition]'))el.onchange=()=>{draft.conditions[el.dataset.passCondition]=el.value;if(el.value==='tidak'&&el.dataset.passCondition==='odor')draft.odorNote='';const condition=el.dataset.passCondition,v=el.value;renderPassPhotos(mode);$(id+'-conditions').querySelector(`[data-pass-condition="${condition}"][value="${v}"]`)?.focus({preventScroll:true});};
- const odor=$(id+'-odor-note');if(odor)odor.oninput=()=>draft.odorNote=odor.value;
+ for(const el of $(id+'-conditions').querySelectorAll('[data-pass-condition]'))el.onchange=()=>{draft.conditions[el.dataset.passCondition]=el.value;if(el.value==='tidak')delete draft.notes[el.dataset.passCondition];const condition=el.dataset.passCondition,v=el.value;renderPassPhotos(mode);$(id+'-conditions').querySelector(`[data-pass-condition="${condition}"][value="${v}"]`)?.focus({preventScroll:true});};
+ for(const note of $(id+'-conditions').querySelectorAll('[data-pass-note]'))note.oninput=()=>{draft.notes[note.dataset.passNote]=note.value;};
  for(const btn of $('pass-panel-'+mode).querySelectorAll('[data-pass-photo]'))btn.onclick=()=>{const a=areas.find(x=>x.key===btn.dataset.passPhoto),c=checks.find(x=>'detail_'+x.key===btn.dataset.passPhoto);const label=a?String(areas.indexOf(a)+1).padStart(2,'0')+'. '+a.label:c.detail;openCamera('pass',btn.dataset.passPhoto,label,mode);};
 }
 function resetPass(mode){
  if(state.active)return;
- state.passDrafts[mode]={photos:{},conditions:{},odorNote:'',id:null,saved:false};
+ state.passDrafts[mode]={photos:{},conditions:{},notes:{},id:null,saved:false};
  const id=passPrefix(mode);$(id+'-checker').value='';$(id+'-plate').value='';syncOtherInput(id+'-plate');$(id+'-date').value=dateStr();$(id+'-time').value=timeStr();renderPassPhotos(mode);clearError();$('save-result').hidden=true;$('pass-view').hidden=false;
 }
 function gatherPass(mode){
  const id=passPrefix(mode),draft=state.passDrafts[mode];
- return {pass_schema:window.FleetPdf.passSchema,type:mode,checker:value(id+'-checker'),plate:selectedMasterValue(id+'-plate'),date:value(id+'-date'),time:value(id+'-time'),conditions:{...draft.conditions},odor_note:draft.odorNote.trim()};
+ return {pass_schema:window.FleetPdf.passSchema,type:mode,checker:value(id+'-checker'),plate:selectedMasterValue(id+'-plate'),date:value(id+'-date'),time:value(id+'-time'),conditions:{...draft.conditions},...Object.fromEntries(window.FleetPdf.passChecks.map(c=>[c.key+'_note',draft.conditions[c.key]==='ya'?(draft.notes[c.key]||'').trim():'']))};
 }
 function validatePass(mode,data){
  if(!data.checker||!data.plate||!validCalendarDate(data.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(data.time))throw new Error('Isi nama checker, nomor polisi, tanggal dan jam kegiatan dengan benar.');
  for(const c of window.FleetPdf.passChecks)if(!['ya','tidak'].includes(data.conditions[c.key]))throw new Error('Jawab pemeriksaan: '+c.label);
- if(data.conditions.odor==='ya'&&!data.odor_note)throw new Error('Keterangan bau wajib diisi.');
+ for(const c of window.FleetPdf.passChecks){if(data.conditions[c.key]==='ya'){const note=data[c.key+'_note'];if(!note)throw new Error(c.letter+'. '+c.label+' - Keterangan wajib diisi.');if(note.length>150)throw new Error(c.letter+'. Keterangan maksimal 150 karakter.');}}
  for(const a of window.FleetPdf.passEvidenceAreas(data))if(!state.passDrafts[mode].photos[a.key])throw new Error('Foto wajib: '+a.label);
 }
 async function submitPass(mode){
@@ -192,7 +192,7 @@ async function submitPass(mode){
  try{validatePass(mode,data);}catch(e){return alertError(e.message);}
  setBusy(true,'Membuat PDF '+mode+' PASS...');
  try{
-  const health=await checkCloudReady();if(health.passSchemaVersion!==window.FleetPdf.passSchema)throw new Error('Backend belum mendukung Unloading/Loading Pass. Update Code.gs Build R3.10 dan Deploy New version.');
+  const health=await checkCloudReady();if(health.passSchemaVersion!==window.FleetPdf.passSchema)throw new Error('Backend belum mendukung Unloading/Loading Pass. Update Code.gs Build R3.11 dan Deploy New version.');
   if(!draft.id)draft.id=uid(mode);
   const photos=Object.fromEntries(window.FleetPdf.passEvidenceAreas(data,draft.photos).map(a=>[a.key,{...draft.photos[a.key],label:a.label}]));
   const bytes=await window.FleetPdf.passReport(data,photos,draft.id);
