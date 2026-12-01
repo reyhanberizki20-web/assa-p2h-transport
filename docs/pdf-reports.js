@@ -225,5 +225,88 @@ window.FleetPdf = (() => {
     pdf.setSubject('Empat evidence kamera langsung termasuk Sterico Trap sebelum dan sesudah');
     return pdf.save({useObjectStreams:true});
   }
-  return {p2h,cleaning,cleanAreas};
+
+  const passSchema='PASS-6-V2';
+  const passChecks=[
+    {key:'wet',letter:'A',label:'Apakah Basah?',detail:'A. Detail kondisi basah'},
+    {key:'odor',letter:'B',label:'Apakah Bau?',detail:'B. Detail kondisi bau'},
+    {key:'hole',letter:'C',label:'Apakah Bolong?',detail:'C. Detail kondisi bolong'},
+    {key:'dirty',letter:'D',label:'Apakah Kotor?',detail:'D. Detail kondisi kotor'}
+  ];
+  const passAreas={
+    LOADING:[
+      {key:'door_before',label:'Kondisi Pintu Truck Sebelum Loading'},
+      {key:'trap_before',label:'Serico Trap Sebelum Loading'},
+      {key:'inside',label:'Kondisi Dalam Truck'},
+      {key:'trap_after',label:'Serico Trap Setelah Loading'},
+      {key:'after',label:'Kondisi Truck Setelah Loading'},
+      {key:'seal',label:'Segel Truck'}
+    ],
+    UNLOADING:[
+      {key:'seal',label:'Segel Truck Sebelum Dibuka'},
+      {key:'after',label:'Kondisi Truck Sebelum Unloading'},
+      {key:'trap_after',label:'Serico Trap Sebelum Unloading'},
+      {key:'inside',label:'Kondisi Dalam Truck'},
+      {key:'trap_before',label:'Serico Trap Setelah Unloading'},
+      {key:'door_before',label:'Kondisi Pintu Truck Setelah Unloading'}
+    ]
+  };
+  function passEvidenceAreas(data,photos={}){
+    const base=passAreas[data.type];if(!base)throw new Error('Jenis pass tidak dikenal.');
+    return base.concat(passChecks.filter(c=>data.conditions[c.key]==='ya'||Object.prototype.hasOwnProperty.call(photos,'detail_'+c.key)).map(c=>({key:'detail_'+c.key,label:c.detail,letter:c.letter})));
+  }
+  async function passReport(data,photos,recordId){
+    if(!window.PDFLib)throw new Error('Library PDF belum tersedia, cek koneksi internet.');
+    preparePalette();
+    const pdf=await PDFLib.PDFDocument.create(),W=595.28,H=841.89;
+    const font=await pdf.embedFont(PDFLib.StandardFonts.Helvetica),bold=await pdf.embedFont(PDFLib.StandardFonts.HelveticaBold),logo=await loadLogo(pdf);
+    const areas=passEvidenceAreas(data,photos),total=Math.ceil(areas.length/4),title=data.type+' PASS';
+    const fit=(t,f,w,s)=>Math.min(s,w/Math.max(f.widthOfTextAtSize(t,1),.01));
+    const text=(pg,t,x,top,w,f=font,s=9,color=navy)=>{t=short(t,300);if(t)pg.drawText(t,{x,y:H-top,font:f,size:fit(t,f,w,s),color});};
+    for(let start=0;start<areas.length;start+=4){
+      const pg=pdf.addPage([W,H]),pageNo=1+Math.floor(start/4);
+      pg.drawRectangle({x:0,y:0,width:W,height:H,color:white});
+      pg.drawRectangle({x:0,y:H-8,width:W,height:8,color:gold});
+      drawLogo(pg,logo,26,H-85,132,70);
+      pg.drawRectangle({x:176,y:H-83,width:2.5,height:62,color:gold});
+      text(pg,'DOKUMENTASI PEMERIKSAAN KENDARAAN',192,32,375,bold,10,slate);
+      text(pg,title,192,58,375,bold,24);
+      text(pg,pageNo===1?'Identitas checker dan kondisi kendaraan':'Lampiran foto evidence',192,76,375,font,9,slate);
+      pg.drawRectangle({x:26,y:H-96,width:W-52,height:1.4,color:navy});
+      let top=174,cardH=290;
+      if(pageNo===1){
+        pg.drawRectangle({x:26,y:H-207,width:W-52,height:97,color:soft,borderColor:line,borderWidth:.8});
+        const infos=[['Nama Checker',data.checker,40,129,240],['Nomor Polisi Kendaraan yang dicheck',data.plate,300,129,252],['Tanggal Kegiatan',dateLabel(data.date),40,170,240],['Jam Kegiatan',data.time,300,170,252]];
+        for(const [label,v,x,t,w] of infos){text(pg,label,x,t,w,font,8,slate);text(pg,v,x,t+17,w,bold,11);}
+        pg.drawRectangle({x:26,y:H-310,width:W-52,height:92,color:white,borderColor:line,borderWidth:.8});
+        text(pg,'3. PEMERIKSAAN KONDISI TRUCK',40,232,510,bold,10);
+        passChecks.forEach((c,i)=>{const x=40+(i%2)*260,t=250+Math.floor(i/2)*16;text(pg,c.letter+'. '+c.label+'  '+(data.conditions[c.key]==='ya'?'IYA':'TIDAK'),x,t,245,bold,9,data.conditions[c.key]==='ya'?red:navy);});
+        const note=data.odor_note?'Keterangan bau: '+data.odor_note:'Keterangan bau: -';
+        const lines=wrapped(note,font,8,W-80,3);lines.forEach((l,i)=>text(pg,l,40,282+i*10,W-80,font,8,slate));
+        top=340;cardH=216;
+      }else{
+        text(pg,data.checker+' | '+data.plate+' | '+dateLabel(data.date)+' '+data.time,26,122,W-52,bold,10);
+        text(pg,'LAMPIRAN FOTO EVIDENCE',26,151,W-52,bold,12);
+      }
+      if(pageNo===1)text(pg,'FOTO EVIDENCE KEGIATAN',26,327,W-52,bold,11);
+      const gap=12,cardW=(W-52-gap)/2;
+      for(let i=0;i<4&&start+i<areas.length;i++){
+        const a=areas[start+i],photo=photos[a.key];if(!photo)throw new Error('Foto wajib: '+a.label);
+        const x=26+i%2*(cardW+gap),y=H-top-Math.floor(i/2)*(cardH+gap)-cardH;
+        pg.drawRectangle({x,y,width:cardW,height:cardH,color:white,borderColor:line,borderWidth:.8});
+        pg.drawRectangle({x,y:y+cardH-42,width:cardW,height:42,color:soft});
+        const caption=a.letter?a.label:String(start+i+1).padStart(2,'0')+'  '+a.label;
+        text(pg,caption,x+9,H-(y+cardH-15),cardW-18,bold,9.4);
+        text(pg,'Waktu foto: '+short(photo.capturedAt,80),x+9,H-(y+cardH-30),cardW-18,font,7.8,slate);
+        const img=await pdf.embedJpg(dataBytes(photo.dataUrl)),size=fitImage(img,cardW-16,cardH-58);
+        pg.drawImage(img,{x:x+(cardW-size.width)/2,y:y+8+(cardH-58-size.height)/2,width:size.width,height:size.height});
+      }
+      pg.drawRectangle({x:26,y:43,width:W-52,height:1,color:line});
+      text(pg,'Ref: '+recordId,26,H-28,340,font,7.2,slate);
+      text(pg,'Halaman '+pageNo+' dari '+total,W-123,H-28,97,font,8,slate);
+    }
+    pdf.setTitle(title+' - '+short(data.checker,75));pdf.setSubject('Pemeriksaan kondisi kendaraan dan foto kamera langsung');
+    return pdf.save({useObjectStreams:true});
+  }
+  return {p2h,cleaning,cleanAreas,passSchema,passChecks,passAreas,passEvidenceAreas,passReport};
 })();

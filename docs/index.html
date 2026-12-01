@@ -6,19 +6,19 @@
   <meta name="theme-color" content="#0f172a">
   <meta name="description" content="P2H dan kebersihan kendaraan: inspeksi, live camera evidence, tanda tangan dan PDF lampiran.">
   <title>FleetCheck • P2H & Kebersihan Truck</title>
-  <link rel="stylesheet" href="styles.css?v=3.6">
+  <link rel="stylesheet" href="styles.css?v=3.8">
   <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script defer src="config.js?v=3.4"></script>
   <script defer src="master-map.js?v=3.4"></script>
   <script defer src="master-options.js"></script>
-  <script defer src="pdf-reports.js?v=3.5"></script>
+  <script defer src="pdf-reports.js?v=3.8"></script>
   <script defer src="history-zip.js?v=3.6"></script>
-  <script defer src="app.js?v=3.6"></script>
+  <script defer src="app.js?v=3.8"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">▦</span><div><b>FleetCheck</b><small>Vehicle Inspection System</small></div></div>
-    <div class="topbar-right"><span class="top-pill"><span class="pulse"></span> Live Camera Only</span><span class="version">R3.6 • Cloud</span></div>
+    <div class="topbar-right"><span class="top-pill"><span class="pulse"></span> Live Camera Only</span><span class="version">R3.8 • Cloud</span></div>
   </header>
   <main class="layout">
     <section class="hero" aria-label="Judul sistem">
@@ -29,6 +29,7 @@
         <div class="aside-label">WORKSPACE</div>
         <button class="nav active" data-view="p2h" type="button"><span>☷</span><b>P2H Kendaraan</b></button>
         <button class="nav" data-view="clean" type="button"><span>▧</span><b>Kebersihan Truck</b></button>
+        <button class="nav" data-view="pass" type="button"><span>⇄</span><b>Unloading/Loading Pass</b></button>
         <button class="nav" data-view="history" type="button"><span>▤</span><b>Riwayat Form</b></button>
         <div class="aside-separator"></div>
         <div class="aside-info"><b>Dokumentasi</b><p>Foto hanya bisa diambil dengan kamera aktif. Galeri/file picker tidak tersedia.</p><p>PDF P2H: halaman 1 form dengan header baru, selanjutnya 4 foto per halaman. Kebersihan: 4 foto wajib.</p></div>
@@ -118,13 +119,17 @@
           <div class="photo-grid" id="clean-photogrid"></div>
           <div class="actions"><button type="button" class="btn btn-ghost" id="new-clean">Form Baru</button><button type="button" class="btn btn-primary" id="submit-clean">Generate PDF & Simpan →</button></div>
         </div>
+        <div id="pass-view" hidden>
+          <div class="pass-tabs"><div><span class="eyebrow">WORKSPACE TERPADU</span><b>Unloading/Loading Pass</b></div><div class="pass-tab-buttons" role="tablist" aria-label="Jenis kegiatan"><button type="button" id="pass-tab-UNLOADING" class="btn btn-primary" role="tab" aria-selected="true" aria-controls="pass-panel-UNLOADING">Unloading</button><button type="button" id="pass-tab-LOADING" class="btn btn-ghost" role="tab" aria-selected="false" aria-controls="pass-panel-LOADING">Loading</button></div></div>
+          <div id="pass-forms"></div>
+        </div>
         <div id="history-view" hidden>
           <div class="section-title"><div><span>▤</span><b>Arsip Dokumen & Riwayat Pengisian</b></div><small>PDF tersimpan di Google Drive</small></div>
-          <div class="notice"><span>☁</span><div><b>Unduh ulang PDF yang sudah tersimpan</b><p>Riwayat menampilkan formulir P2H dan Kebersihan Truck yang aktif. Lihat dan unduh PDF tanpa kode akses. Untuk menghapus, wajib memasukkan kode akses petugas dan melewati dua tahap konfirmasi. Penghapusan menghapus baris laporan dan evidence dari Google Sheets, memindahkan folder ke Trash Drive, serta mempertahankan jejak audit.</p></div></div>
+          <div class="notice"><span>☁</span><div><b>Unduh ulang PDF yang sudah tersimpan</b><p>Riwayat menampilkan formulir P2H, Kebersihan Truck, Loading Pass, dan Unloading Pass yang aktif. Lihat dan unduh PDF tanpa kode akses. Untuk menghapus, wajib memasukkan kode akses petugas dan melewati dua tahap konfirmasi. Penghapusan menghapus baris laporan dan evidence dari Google Sheets, memindahkan folder ke Trash Drive, serta mempertahankan jejak audit.</p></div></div>
           <div class="history-filters" aria-label="Filter riwayat form">
             <label>Tanggal Mulai<input id="history-date-from" type="date"></label>
             <label>Tanggal Akhir<input id="history-date-to" type="date"></label>
-            <label>Jenis Form<select id="history-form-type"><option value="">All Form</option><option value="P2H">P2H</option><option value="CLEAN">Kebersihan Truck</option></select></label>
+            <label>Jenis Form<select id="history-form-type"><option value="">All Form</option><option value="P2H">P2H</option><option value="CLEAN">Kebersihan Truck</option><option value="LOADING">Loading Pass</option><option value="UNLOADING">Unloading Pass</option></select></label>
           </div>
           <div class="history-tools"><label>Cari riwayat<input id="history-search" maxlength="100" placeholder="Nama pembuat, nomor polisi, tanggal, jenis form..."></label><button class="btn btn-ghost" type="button" id="history-reset">Reset Filter</button><button class="btn btn-primary" type="button" id="history-refresh">↻ Muat Riwayat</button></div>
           <div class="history-selection"><div><b id="history-selected-count" aria-live="polite">0 laporan dipilih</b><small>Centang header untuk memilih semua hasil filter, termasuk halaman berikutnya.</small></div><div class="history-selection-actions"><button class="btn btn-ghost btn-small" type="button" id="history-clear-selection" disabled>Batal Pilihan</button><button class="btn btn-primary" type="button" id="history-bulk-download" disabled>⬇ Download Terpilih (0)</button></div></div>
