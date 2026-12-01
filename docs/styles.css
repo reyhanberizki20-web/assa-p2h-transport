@@ -71,3 +71,32 @@
 .pass-check-row .pass-odor-note{display:block;margin:12px 0 0 46px;max-width:calc(100% - 46px)}
 .pass-check-row .pass-odor-note textarea{width:100%;margin-top:6px}
 @media(max-width:660px){.pass-check-row .pass-odor-note{margin-left:36px;max-width:calc(100% - 36px)}}
+
+/* R3.9: integrated inside-truck evidence, scoped to the pass workspace. */
+#pass-view .pass-evidence-item{border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px;gap:12px}
+#pass-view .pass-evidence-heading{display:flex;align-items:center;gap:12px;min-width:0}
+#pass-view .pass-evidence-heading .check-num{flex:0 0 auto;color:var(--blue);background:#eef2ff}
+#pass-view .pass-evidence-heading b{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+#pass-view .pass-compact-card{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#pass-view .pass-compact-action{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;min-width:0;max-width:100%}
+#pass-view .pass-photo-meta{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+#pass-view .pass-compact-preview{width:118px;height:86px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#f8fafc}
+#pass-view .pass-inside-card{border-color:#c7d2fe;padding:14px}
+#pass-view .pass-inside-checks{min-width:0;width:100%}
+#pass-view .pass-conditions-list{gap:0}
+#pass-view .pass-check-row{display:grid;grid-template-columns:minmax(100px,1fr) auto;align-items:center;gap:8px 12px;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:9px 6px;margin:0;min-width:0}
+#pass-view .pass-check-row:last-child{border-bottom:0}
+#pass-view .pass-check-row.is-nok{background:#fff7f7;border-radius:8px}
+#pass-view .pass-check-row .check-row-top{align-items:center;gap:8px}
+#pass-view .pass-check-row .check-name{margin:0}
+#pass-view .pass-check-row .check-controls{margin:0;gap:10px;flex-wrap:wrap}
+#pass-view .pass-check-row .photo-row{grid-column:1/-1;margin:0 0 0 36px;gap:8px;min-width:0}
+#pass-view .pass-check-row .photo-status{overflow-wrap:anywhere;min-width:0}
+#pass-view .pass-check-row .pass-odor-note{grid-column:1/-1;margin:0 0 0 36px;max-width:calc(100% - 36px)}
+#pass-view .pass-check-row .photo-thumb{object-fit:contain}
+@media(min-width:1200px){
+ #pass-view .pass-check-row{grid-template-columns:minmax(105px,1fr) auto auto}
+ #pass-view .pass-check-row .photo-row{grid-column:3;display:flex;flex-direction:column;align-items:flex-end;margin:0;gap:4px}
+ #pass-view .pass-check-row .photo-status{font-size:10px;text-align:right;max-width:132px;line-height:1.25}
+}
+@media(max-width:660px){#pass-view .pass-compact-card{display:grid}#pass-view .pass-compact-action{justify-content:flex-start;margin-left:36px}#pass-view .pass-check-row{grid-template-columns:minmax(0,1fr)}#pass-view .pass-check-row .check-controls{margin-left:36px}#pass-view .pass-check-row .photo-row{margin-left:36px}}

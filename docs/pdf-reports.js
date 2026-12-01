@@ -226,7 +226,7 @@ window.FleetPdf = (() => {
     return pdf.save({useObjectStreams:true});
   }
 
-  const passSchema='PASS-6-V2';
+  const passSchema='PASS-5-V3';
   const passChecks=[
     {key:'wet',letter:'A',label:'Apakah Basah?',detail:'A. Detail kondisi basah'},
     {key:'odor',letter:'B',label:'Apakah Bau?',detail:'B. Detail kondisi bau'},
@@ -253,7 +253,9 @@ window.FleetPdf = (() => {
   };
   function passEvidenceAreas(data,photos={}){
     const base=passAreas[data.type];if(!base)throw new Error('Jenis pass tidak dikenal.');
-    return base.concat(passChecks.filter(c=>data.conditions[c.key]==='ya'||Object.prototype.hasOwnProperty.call(photos,'detail_'+c.key)).map(c=>({key:'detail_'+c.key,label:c.detail,letter:c.letter})));
+    // Keep the original step numbers even though the inside step has no main photo.
+    const required=base.map((a,i)=>({...a,number:i+1})).filter(a=>a.key!=='inside');
+    return required.concat(passChecks.filter(c=>data.conditions[c.key]==='ya'||Object.prototype.hasOwnProperty.call(photos,'detail_'+c.key)).map(c=>({key:'detail_'+c.key,label:c.detail,letter:c.letter})));
   }
   async function passReport(data,photos,recordId){
     if(!window.PDFLib)throw new Error('Library PDF belum tersedia, cek koneksi internet.');
@@ -279,7 +281,7 @@ window.FleetPdf = (() => {
         const infos=[['Nama Checker',data.checker,40,129,240],['Nomor Polisi Kendaraan yang dicheck',data.plate,300,129,252],['Tanggal Kegiatan',dateLabel(data.date),40,170,240],['Jam Kegiatan',data.time,300,170,252]];
         for(const [label,v,x,t,w] of infos){text(pg,label,x,t,w,font,8,slate);text(pg,v,x,t+17,w,bold,11);}
         pg.drawRectangle({x:26,y:H-310,width:W-52,height:92,color:white,borderColor:line,borderWidth:.8});
-        text(pg,'3. PEMERIKSAAN KONDISI TRUCK',40,232,510,bold,10);
+        text(pg,(passAreas[data.type].findIndex(a=>a.key==='inside')+1)+'. PEMERIKSAAN KONDISI TRUCK',40,232,510,bold,10);
         passChecks.forEach((c,i)=>{const x=40+(i%2)*260,t=250+Math.floor(i/2)*16;text(pg,c.letter+'. '+c.label+'  '+(data.conditions[c.key]==='ya'?'IYA':'TIDAK'),x,t,245,bold,9,data.conditions[c.key]==='ya'?red:navy);});
         const note=data.odor_note?'Keterangan bau: '+data.odor_note:'Keterangan bau: -';
         const lines=wrapped(note,font,8,W-80,3);lines.forEach((l,i)=>text(pg,l,40,282+i*10,W-80,font,8,slate));
@@ -295,7 +297,7 @@ window.FleetPdf = (() => {
         const x=26+i%2*(cardW+gap),y=H-top-Math.floor(i/2)*(cardH+gap)-cardH;
         pg.drawRectangle({x,y,width:cardW,height:cardH,color:white,borderColor:line,borderWidth:.8});
         pg.drawRectangle({x,y:y+cardH-42,width:cardW,height:42,color:soft});
-        const caption=a.letter?a.label:String(start+i+1).padStart(2,'0')+'  '+a.label;
+        const caption=a.letter?a.label:String(a.number).padStart(2,'0')+'  '+a.label;
         text(pg,caption,x+9,H-(y+cardH-15),cardW-18,bold,9.4);
         text(pg,'Waktu foto: '+short(photo.capturedAt,80),x+9,H-(y+cardH-30),cardW-18,font,7.8,slate);
         const img=await pdf.embedJpg(dataBytes(photo.dataUrl)),size=fitImage(img,cardW-16,cardH-58);

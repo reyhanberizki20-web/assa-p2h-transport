@@ -1,5 +1,5 @@
 'use strict';
-/* FleetCheck R3.8. JSON transport with HTML form fallback, verified cloud save. */
+/* FleetCheck R3.10. JSON transport with HTML form fallback, verified cloud save. */
 const $ = (id) => document.getElementById(id);
 const ITEMS = window.MASTER_P2H.items;
 const P2H_SCHEMA = 'P2H-27-V1';
@@ -128,11 +128,9 @@ function renderPassForms(){
    <div class="fields-grid"><label>Nama Checker *<input id="${id}-checker" maxlength="80" placeholder="Ketik nama checker" autocomplete="off" required></label>
     <div class="select-other-field"><label for="${id}-plate">Nomor Polisi Kendaraan yang dicheck *</label><select id="${id}-plate" aria-controls="${id}-plate-other" required><option value="">-- Pilih nomor polisi --</option></select><label class="other-field" id="${id}-plate-other-wrap" for="${id}-plate-other" hidden>Nomor polisi lainnya *<input id="${id}-plate-other" maxlength="24" placeholder="Ketik nomor polisi" disabled></label></div>
     <label>Tanggal Kegiatan *<input id="${id}-date" type="date" required></label><label>Jam Kegiatan *<input id="${id}-time" type="time" required></label>
-   </div><div class="section-title"><div><span>02</span><b>Foto Evidence ${title}</b></div><small>6 foto utama wajib</small></div>
-   <div class="notice"><span>📷</span><div><b>Urutan dokumentasi ${title}</b><p>Ambil enam foto utama sesuai urutan kegiatan.</p></div></div>
+   </div><div class="section-title"><div><span>02</span><b>Foto Evidence ${title}</b></div><small>5 foto utama wajib</small></div>
+   <div class="notice"><span>📷</span><div><b>Urutan dokumentasi ${title}</b><p>Ambil lima foto utama sesuai urutan kegiatan. Pada Kondisi Dalam Truck, jawab A-D dan ambil foto detail jika Iya.</p></div></div>
    <div id="${id}-photos" class="pass-photo-list"></div>
-   <section id="${id}-check-section" aria-labelledby="${id}-check-title"><div class="section-title"><div><span>03</span><b id="${id}-check-title">Pemeriksaan Kondisi Truck</b></div><small>* Wajib dijawab</small></div>
-   <div id="${id}-conditions" class="pass-conditions-list"></div></section>
    <div class="actions"><button type="button" class="btn btn-ghost" id="${id}-new">Form Baru</button><button type="button" class="btn btn-primary" id="${id}-submit">Generate PDF &amp; Simpan →</button></div></section>`;
  }).join('');
  for(const mode of passModes){
@@ -153,18 +151,24 @@ function switchPassMode(mode){
 }
 function renderPassPhotos(mode){
  const id=passPrefix(mode),draft=state.passDrafts[mode],areas=window.FleetPdf.passAreas[mode],checks=window.FleetPdf.passChecks;
- // Section 02: preserve the six existing photo keys and activity order.
- $(id+'-photos').innerHTML=areas.map((a,i)=>{const p=draft.photos[a.key];return `<div class="pass-evidence-item"><div class="photo-card pass-photo-card"><b>${String(i+1).padStart(2,'0')}. ${safe(a.label)} *</b>${p?`<img class="photo-big" src="${p.dataUrl}" alt="${safe(a.label)}"><small>${safe(p.capturedAt)}</small>`:'<span style="font-size:30px">📷</span><small>Belum ada foto - wajib</small>'}<button type="button" class="btn-photo" data-pass-photo="${a.key}" data-pass-mode="${mode}">${p?'↻ Ulangi Foto':'📷 Buka Kamera Langsung'}</button></div></div>`;}).join('');
- // Section 03: one P2H-style checklist card and camera for every condition.
- $(id+'-conditions').innerHTML=checks.map(c=>{
+ // Preserve six numbered activity steps; inside is a checklist only, not a photo.
+ const photoButton=(key,p,detail=false)=>`<button type="button" class="btn-photo${detail?'':' pass-main-photo'}" data-pass-photo="${key}" data-pass-mode="${mode}">${p?'↻ Ulangi Foto':detail?'📷 Ambil Foto':'📷 Buka Kamera Langsung'}</button>`;
+ const conditionCards=checks.map(c=>{
   const answer=draft.conditions[c.key],key='detail_'+c.key,p=draft.photos[key],yes=answer==='ya';
   const status=p?'✓ Foto '+p.capturedAt:yes?'Foto wajib karena Iya':answer==='tidak'?'Foto opsional':'Wajib jika Iya / opsional jika Tidak';
-  return `<div class="check-row pass-check-row${yes?' is-nok':''}" data-pass-check="${c.key}"><div class="check-row-top"><span class="check-num">${c.letter}</span><div class="check-name">${safe(c.label)}</div></div>
+  return `<div class="check-row pass-check-row${yes?' is-nok':''}" data-pass-check="${c.key}"><div class="check-row-top"><span class="check-num">${c.letter}</span><div class="check-name">${safe(c.label)} *</div></div>
   <div class="check-controls" role="group" aria-label="${safe(c.letter+'. '+c.label)}">${['ya','tidak'].map(v=>`<label class="radio-label${v==='ya'?' nok':''}"><input type="radio" name="${id}-${c.key}" data-pass-condition="${c.key}" value="${v}" ${answer===v?'checked':''}>${v==='ya'?'Iya':'Tidak'}</label>`).join('')}</div>
-  ${c.key==='odor'&&yes?`<label class="pass-odor-note field-label">Keterangan Bau *<textarea id="${id}-odor-note" maxlength="150" rows="2" placeholder="Jelaskan kondisi bau">${safe(draft.odorNote)}</textarea></label>`:''}
-  <div class="photo-row"><button type="button" class="btn-photo" data-pass-photo="${key}" data-pass-mode="${mode}">${p?'↻ Ulangi Foto':'📷 Ambil Foto'}</button><span class="photo-status" ${p?'style="color:#047857"':''}>${safe(status)}</span>${p?`<img class="photo-thumb" src="${p.dataUrl}" alt="${safe(c.detail)}">`:''}</div></div>`;
+  <div class="photo-row">${photoButton(key,p,true)}<span class="photo-status" ${p?'style="color:#047857"':''}>${safe(status)}</span>${p?`<img class="photo-thumb" src="${p.dataUrl}" alt="${safe(c.detail)}">`:''}</div>
+  ${c.key==='odor'&&yes?`<label class="pass-odor-note field-label">Keterangan Bau *<textarea id="${id}-odor-note" maxlength="150" rows="2" placeholder="Jelaskan kondisi bau">${safe(draft.odorNote)}</textarea></label>`:''}</div>`;
  }).join('');
- for(const el of $(id+'-conditions').querySelectorAll('[data-pass-condition]'))el.onchange=()=>{draft.conditions[el.dataset.passCondition]=el.value;if(el.value==='tidak'&&el.dataset.passCondition==='odor')draft.odorNote='';renderPassPhotos(mode);};
+ $(id+'-photos').innerHTML=areas.map((a,i)=>{
+  const p=draft.photos[a.key],number=String(i+1).padStart(2,'0');
+  const heading=`<div class="pass-evidence-heading"><span class="check-num">${number}</span><b>${safe(a.label)} *</b></div>`;
+  if(a.key==='inside')return `<section class="pass-evidence-item pass-inside-card" data-pass-area="inside" aria-labelledby="${id}-inside-title"><div class="pass-evidence-heading"><span class="check-num">${number}</span><b id="${id}-inside-title">${safe(a.label)} *</b></div>
+  <div id="${id}-check-section" class="pass-inside-checks" aria-label="Pemeriksaan Kondisi Truck"><div id="${id}-conditions" class="pass-conditions-list">${conditionCards}</div></div></section>`;
+  return `<div class="pass-evidence-item pass-compact-card" data-pass-area="${a.key}">${heading}<div class="pass-compact-action">${p?`<img class="pass-compact-preview" src="${p.dataUrl}" alt="${safe(a.label)}"><small class="pass-photo-meta">✓ ${safe(p.capturedAt)}</small>`:'<small class="pass-photo-meta">Belum ada foto - wajib</small>'}${photoButton(a.key,p)}</div></div>`;
+ }).join('');
+ for(const el of $(id+'-conditions').querySelectorAll('[data-pass-condition]'))el.onchange=()=>{draft.conditions[el.dataset.passCondition]=el.value;if(el.value==='tidak'&&el.dataset.passCondition==='odor')draft.odorNote='';const condition=el.dataset.passCondition,v=el.value;renderPassPhotos(mode);$(id+'-conditions').querySelector(`[data-pass-condition="${condition}"][value="${v}"]`)?.focus({preventScroll:true});};
  const odor=$(id+'-odor-note');if(odor)odor.oninput=()=>draft.odorNote=odor.value;
  for(const btn of $('pass-panel-'+mode).querySelectorAll('[data-pass-photo]'))btn.onclick=()=>{const a=areas.find(x=>x.key===btn.dataset.passPhoto),c=checks.find(x=>'detail_'+x.key===btn.dataset.passPhoto);const label=a?String(areas.indexOf(a)+1).padStart(2,'0')+'. '+a.label:c.detail;openCamera('pass',btn.dataset.passPhoto,label,mode);};
 }
@@ -188,7 +192,7 @@ async function submitPass(mode){
  try{validatePass(mode,data);}catch(e){return alertError(e.message);}
  setBusy(true,'Membuat PDF '+mode+' PASS...');
  try{
-  const health=await checkCloudReady();if(health.passSchemaVersion!==window.FleetPdf.passSchema)throw new Error('Backend belum mendukung Unloading/Loading Pass. Update Code.gs ke Build R3.8 dan Deploy New version.');
+  const health=await checkCloudReady();if(health.passSchemaVersion!==window.FleetPdf.passSchema)throw new Error('Backend belum mendukung Unloading/Loading Pass. Update Code.gs Build R3.10 dan Deploy New version.');
   if(!draft.id)draft.id=uid(mode);
   const photos=Object.fromEntries(window.FleetPdf.passEvidenceAreas(data,draft.photos).map(a=>[a.key,{...draft.photos[a.key],label:a.label}]));
   const bytes=await window.FleetPdf.passReport(data,photos,draft.id);
@@ -211,8 +215,9 @@ async function openCamera(kind,key,label,mode){
  if(kind==='pass'){
   if(mode!==state.passMode||state.view!=='pass')return;
   const draft=state.passDrafts[mode],areas=window.FleetPdf.passAreas[mode],index=areas.findIndex(a=>a.key===key),insideIndex=areas.findIndex(a=>a.key==='inside');
-  if(index<0){const c=window.FleetPdf.passChecks.find(c=>'detail_'+c.key===key);if(!c){alertError('Jenis foto tidak dikenal.');return;}if(!draft.photos.inside||!['ya','tidak'].includes(draft.conditions[c.key])){alertError('Ambil foto Kondisi Dalam Truck dan jawab '+c.letter+'. '+c.label+' terlebih dahulu.');return;}}
-  else{const missing=areas.slice(0,index).find(a=>!draft.photos[a.key]);if(missing){alertError('Ambil foto '+missing.label+' terlebih dahulu.');return;}clearFollowing=areas.slice(index+1).map(a=>a.key).filter(k=>draft.photos[k]);if(index<=insideIndex)clearFollowing.push(...Object.keys(draft.photos).filter(k=>k.startsWith('detail_')));if(clearFollowing.length&&!confirm('Mengulang foto ini akan mengosongkan foto setelahnya dan detail yang terkait. Lanjutkan?'))return;}
+  if(key==='inside'){alertError('Kondisi Dalam Truck menggunakan pemeriksaan A-D tanpa foto utama.');return;}
+  if(index<0){const c=window.FleetPdf.passChecks.find(c=>'detail_'+c.key===key);if(!c){alertError('Jenis foto tidak dikenal.');return;}const missing=areas.slice(0,insideIndex).find(a=>!draft.photos[a.key]);if(missing){alertError('Ambil foto '+missing.label+' terlebih dahulu.');return;}if(!['ya','tidak'].includes(draft.conditions[c.key])){alertError('Jawab '+c.letter+'. '+c.label+' terlebih dahulu.');return;}}
+  else{const missing=areas.slice(0,index).find(a=>a.key!=='inside'&&!draft.photos[a.key]);if(missing){alertError('Ambil foto '+missing.label+' terlebih dahulu.');return;}clearFollowing=areas.slice(index+1).filter(a=>a.key!=='inside').map(a=>a.key).filter(k=>draft.photos[k]);if(index<insideIndex)clearFollowing.push(...Object.keys(draft.photos).filter(k=>k.startsWith('detail_')));if(clearFollowing.length&&!confirm('Mengulang foto ini akan mengosongkan foto setelahnya dan detail yang terkait. Lanjutkan?'))return;}
  }
  closeCamera();const cameraRequest={kind,key,label,clearFollowing,mode};state.camera=cameraRequest;$('camera-label').textContent=label;$('camera-meta').textContent='';$('camera-modal').hidden=false;try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('Browser tidak mendukung kamera langsung. Buka melalui HTTPS (GitHub Pages) atau localhost.');const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:960}}});if(state.camera!==cameraRequest){for(const t of stream.getTracks())t.stop();return;}state.stream=stream;$('camera-video').srcObject=state.stream;await $('camera-video').play();}catch(err){if(state.camera!==cameraRequest)return;closeCamera();alertError('Kamera tidak bisa dibuka: '+(err.message||err.name)+'. Izinkan akses kamera dan gunakan HTTPS.');}}
 function closeCamera(){if(state.stream){for(const t of state.stream.getTracks())t.stop();state.stream=null;}$('camera-video').srcObject=null;$('camera-modal').hidden=true;state.camera=null;}
