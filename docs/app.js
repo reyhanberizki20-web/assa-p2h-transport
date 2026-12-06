@@ -1,5 +1,5 @@
 'use strict';
-/* FleetCheck R3.11. JSON transport with HTML form fallback, verified cloud save. */
+/* FleetCheck R3.12. PDF file sharing, JSON transport with HTML form fallback, verified cloud save. */
 const $ = (id) => document.getElementById(id);
 const ITEMS = window.MASTER_P2H.items;
 const P2H_SCHEMA = 'P2H-27-V1';
@@ -71,10 +71,10 @@ function setView(which){
  if(which==='clean'&&state.cSaved)resetClean();
  if(which==='pass'&&state.passDrafts[state.passMode].saved)resetPass(state.passMode);
  if(which!=='history'){clearTimeout(state.searchTimer);clearHistoryDownload();clearHistorySelection();}
- $('save-result').hidden=true;$('p2h-view').hidden=which!=='p2h';
+ clearSavedResultLinks();$('save-result').hidden=true;$('p2h-view').hidden=which!=='p2h';
  $('clean-view').hidden=which!=='clean';$('history-view').hidden=which!=='history';$('pass-view').hidden=which!=='pass';
  for(const b of document.querySelectorAll('.nav'))b.classList.toggle('active',b.dataset.view===which);
- const cfg={p2h:['Pemeriksaan P2H','FORM INSPEKSI','Pemeriksaan kelayakan & perlengkapan container dan truck vendor.'],clean:['Kebersihan Truck','FORM KEBERSIHAN','Empat evidence kamera langsung termasuk Sterico Trap sebelum dan sesudah.'],pass:['Unloading/Loading Pass','FORM PEMERIKSAAN','Dokumentasi kondisi kendaraan sebelum dan sesudah aktivitas loading atau unloading.'],history:['Riwayat Form','ARSIP DIGITAL','Cari hasil pengisian, unduh ulang PDF atau hapus dengan double verification.']}[which];
+ const cfg={p2h:['Pemeriksaan P2H','FORM INSPEKSI','Pemeriksaan kelayakan & perlengkapan container dan truck vendor.'],clean:['Kebersihan Truck','FORM KEBERSIHAN','Empat evidence kamera langsung termasuk Sterico Trap sebelum dan sesudah.'],pass:['Unloading/Loading Pass','FORM PEMERIKSAAN','Dokumentasi kondisi kendaraan sebelum dan sesudah aktivitas loading atau unloading.'],history:['Riwayat Form','ARSIP DIGITAL','Cari, lihat, unduh atau bagikan PDF; hapus dengan double verification.']}[which];
  $('page-title').textContent=cfg[0];$('page-eyebrow').textContent=cfg[1];$('page-subtitle').textContent=cfg[2];
  if(which==='history')loadHistory(1,true);window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -106,14 +106,14 @@ function resetP2H(){
  for(const id of ['p-person','p-role','p-plate']){$(id).value='';syncOtherInput(id);}
  for(const id of ['p-truck','p-container','p-km','p-notes'])$(id).value='';
  $('p-date').value=dateStr();$('p-time').value=timeStr();
- renderChecklist();clearSignature();setStep(1);$('save-result').hidden=true;$('p2h-view').hidden=false;
+ renderChecklist();clearSignature();setStep(1);clearSavedResultLinks();$('save-result').hidden=true;$('p2h-view').hidden=false;
 }
 function resetClean(){
  if(state.active)return;
  state.cPhotos={};state.cId=null;state.cSaved=false;
  for(const id of ['c-driver','c-plate']){$(id).value='';syncOtherInput(id);}
  $('c-type').selectedIndex=0;$('c-date').value=dateStr();renderClean();
- $('save-result').hidden=true;$('clean-view').hidden=false;clearError();
+ clearSavedResultLinks();$('save-result').hidden=true;$('clean-view').hidden=false;clearError();
 }
 
 // Separate tab drafts: switching activities must not mix photos or identities.
@@ -175,7 +175,7 @@ function renderPassPhotos(mode){
 function resetPass(mode){
  if(state.active)return;
  state.passDrafts[mode]={photos:{},conditions:{},notes:{},id:null,saved:false};
- const id=passPrefix(mode);$(id+'-checker').value='';$(id+'-plate').value='';syncOtherInput(id+'-plate');$(id+'-date').value=dateStr();$(id+'-time').value=timeStr();renderPassPhotos(mode);clearError();$('save-result').hidden=true;$('pass-view').hidden=false;
+ const id=passPrefix(mode);$(id+'-checker').value='';$(id+'-plate').value='';syncOtherInput(id+'-plate');$(id+'-date').value=dateStr();$(id+'-time').value=timeStr();renderPassPhotos(mode);clearError();clearSavedResultLinks();$('save-result').hidden=true;$('pass-view').hidden=false;
 }
 function gatherPass(mode){
  const id=passPrefix(mode),draft=state.passDrafts[mode];
@@ -325,8 +325,11 @@ async function showVerifiedSave(result,recordId,bytes,title){
  let downloadError='';
  try{
   const hash=await sha256Bytes(bytes);
-  const verifiedBytes=hash&&hash===result.pdfSha256?bytes:await archivedPdf(await postGAS({action:'downloadPdf',recordId}));
-  links.push(downloadable(verifiedBytes,result.fileName));
+  const file=hash&&hash===result.pdfSha256?{id:recordId,name:result.fileName,bytes}:await fetchHistoryPdf(recordId);
+  links.push(downloadable(file.bytes,file.name));
+  const share=document.createElement('button');share.type='button';share.id='result-share-wa';share.className='btn btn-wa';share.textContent='Share to WhatsApp';
+  // Verified bytes are already available: no network await inside the share gesture.
+  share.onclick=()=>{if(!state.active)openShareDialog(file,true);};links.unshift(share);
  }catch(e){downloadError=' PDF tersimpan, tetapi unduhan langsung belum berhasil; buka Riwayat Form untuk mencoba lagi.';}
  const history=document.createElement('button');history.type='button';history.className='btn btn-ghost';history.textContent='Buka Riwayat Form';history.onclick=()=>setView('history');links.push(history);
  showResult(title,`Dokumen ${recordId} telah diverifikasi di Google Sheets & Drive. PDF asli tersimpan dalam Riwayat Form.${result.alreadySaved?' Laporan ini sudah tersimpan pada percobaan sebelumnya; tidak dibuat duplikat.':''}${downloadError}`,links);
@@ -341,10 +344,11 @@ function downloadable(bytes,filename){
  // Revoke when the link is replaced; do not expire an on-screen link before the user taps it.
  return a;
 }
+function clearSavedResultLinks(){const target=$('result-links');for(const a of target.querySelectorAll('a[href^="blob:"]'))URL.revokeObjectURL(a.href);target.replaceChildren();}
 function showResult(title,message,links=[]){
  $('p2h-view').hidden=true;$('clean-view').hidden=true;$('history-view').hidden=true;$('pass-view').hidden=true;
  $('save-result').hidden=false;$('result-title').textContent=title;$('result-message').textContent=message;
- const target=$('result-links');for(const a of target.querySelectorAll('a[href^="blob:"]'))URL.revokeObjectURL(a.href);target.replaceChildren();
+ clearSavedResultLinks();const target=$('result-links');
  for(const link of links){if(link.nodeType)target.appendChild(link);else{const a=document.createElement('a');a.href=link.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=link.label;target.appendChild(a);}}
  clearError();window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -399,14 +403,15 @@ function updateHistoryControls(){
  $('history-clear-selection').disabled=state.active||!selected.size;
  $('history-prev').disabled=!usable||state.historyPage<=1;$('history-next').disabled=!usable||state.historyPage>=state.historyPages;
  for(const c of $('history-table-body').querySelectorAll('[data-select-id]')){c.checked=selected.has(c.dataset.selectId);c.disabled=!usable;c.closest('tr').classList.toggle('is-selected',c.checked);}
- for(const b of $('history-table-body').querySelectorAll('[data-download-id],[data-view-id],[data-delete-id]'))b.disabled=!usable||b.dataset.hasPdf==='false';
+ for(const b of $('history-table-body').querySelectorAll('[data-download-id],[data-view-id],[data-share-id],[data-delete-id]'))b.disabled=!usable||b.dataset.hasPdf==='false';
 }
 function renderHistory(){
  const records=state.historyRecords;
- $('history-table-body').innerHTML=records.length?records.map(r=>`<tr><td class="history-check-cell"><input type="checkbox" data-select-id="${safe(r.recordId)}" aria-label="Pilih ${safe(r.fileName)} (${safe(r.recordId)})"></td><td>${safe(r.date.split('-').reverse().join('/'))}<small>${safe(r.recordId)}</small></td><td>${safe(r.type)}</td><td>${safe(r.person)}</td><td>${safe(r.plate)}</td><td>${safe(r.fileName)}</td><td class="history-action-cell"><button type="button" class="row-action view" data-view-id="${safe(r.recordId)}" data-has-pdf="${!!r.hasPdf}">View</button><button type="button" class="row-action" data-download-id="${safe(r.recordId)}" data-has-pdf="${!!r.hasPdf}">⬇ Download</button><button type="button" class="row-action delete" data-delete-id="${safe(r.recordId)}">🗑 Hapus</button></td></tr>`).join(''):'<tr><td colspan="7">Tidak ada riwayat yang cocok.</td></tr>';
+ $('history-table-body').innerHTML=records.length?records.map(r=>`<tr><td class="history-check-cell"><input type="checkbox" data-select-id="${safe(r.recordId)}" aria-label="Pilih ${safe(r.fileName)} (${safe(r.recordId)})"></td><td>${safe(r.date.split('-').reverse().join('/'))}<small>${safe(r.recordId)}</small></td><td>${safe(r.type)}</td><td>${safe(r.person)}</td><td>${safe(r.plate)}</td><td>${safe(r.fileName)}</td><td class="history-action-cell"><button type="button" class="row-action view" data-view-id="${safe(r.recordId)}" data-has-pdf="${!!r.hasPdf}">View</button><button type="button" class="row-action" data-download-id="${safe(r.recordId)}" data-has-pdf="${!!r.hasPdf}">⬇ Download</button><button type="button" class="row-action share-wa" data-share-id="${safe(r.recordId)}" data-has-pdf="${!!r.hasPdf}" aria-label="Share WA ${safe(r.fileName)}">Share WA</button><button type="button" class="row-action delete" data-delete-id="${safe(r.recordId)}">🗑 Hapus</button></td></tr>`).join(''):'<tr><td colspan="7">Tidak ada riwayat yang cocok.</td></tr>';
  for(const c of $('history-table-body').querySelectorAll('[data-select-id]'))c.onchange=()=>{if(state.active||!state.historyReady)return;if(c.checked)state.historySelected.add(c.dataset.selectId);else state.historySelected.delete(c.dataset.selectId);clearHistoryDownload();updateHistoryControls();};
  for(const b of document.querySelectorAll('[data-view-id]'))b.onclick=()=>viewHistoryPdf(b.dataset.viewId);
  for(const b of document.querySelectorAll('[data-download-id]'))b.onclick=()=>downloadFromHistory(b.dataset.downloadId);
+ for(const b of document.querySelectorAll('[data-share-id]'))b.onclick=()=>shareFromHistory(b.dataset.shareId);
  for(const b of document.querySelectorAll('[data-delete-id]'))b.onclick=()=>openDeleteDialog(b.dataset.deleteId);
  updateHistoryControls();
 }
@@ -449,6 +454,56 @@ async function fetchHistoryPdf(id){
  const bytes=await archivedPdf(data);
  const name=window.FleetHistoryZip?.safePdfName(data.fileName||id+'.pdf')||data.fileName||id+'.pdf';
  return {id,name,bytes};
+}
+// R3.12: file-based sharing. Never send a Drive URL or a public link to WhatsApp.
+// A completed navigator.share() does not confirm delivery to a particular recipient.
+let preparedShare=null;
+function clearShareDialog(){
+ const p=preparedShare;preparedShare=null;if(p)URL.revokeObjectURL(p.url);
+ $('share-download').removeAttribute('href');$('share-download').removeAttribute('download');
+ $('share-send').disabled=true;$('share-close').disabled=false;
+ $('share-file-name').textContent='';$('share-file-size').textContent='';$('share-status').textContent='';
+}
+function canSharePdf(p){
+ try{return !!(window.isSecureContext&&p.file&&typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[p.file]}));}catch(_){return false;}
+}
+function openShareDialog(file,shareNow=false){
+ const dialog=$('share-modal');if(dialog.open||preparedShare?.pending)return;
+ clearShareDialog();
+ const blob=new Blob([file.bytes],{type:'application/pdf'});
+ const name=window.FleetHistoryZip?.safePdfName(file.name)||file.name;
+ let pdfFile=null;try{pdfFile=new File([blob],name,{type:'application/pdf'});}catch(_){}
+ const p={id:file.id,name,file:pdfFile,url:URL.createObjectURL(blob),pending:false};preparedShare=p;
+ $('share-file-name').textContent=name;$('share-file-size').textContent=(blob.size/1048576).toFixed(2)+' MB · PDF';
+ const download=$('share-download');download.href=p.url;download.download=name;
+ const supported=canSharePdf(p);$('share-send').disabled=!supported;
+ $('share-status').textContent=supported?'PDF siap dibagikan. Pilih WhatsApp pada menu berbagi perangkat, lalu pilih kontak atau grup.':'Browser/perangkat ini tidak mendukung berbagi file PDF langsung. Unduh PDF, lalu lampirkan sebagai dokumen di WhatsApp.';
+ dialog.showModal();
+ if(shareNow&&supported)sharePreparedPdf();
+}
+function sharePreparedPdf(){
+ const p=preparedShare;if(!p||p.pending||!$('share-modal').open)return;
+ if(!canSharePdf(p)){$('share-send').disabled=true;$('share-status').textContent='Berbagi file tidak didukung. Unduh PDF dan kirim melalui WhatsApp.';return;}
+ p.pending=true;$('share-send').disabled=true;$('share-close').disabled=true;
+ $('share-status').textContent='Membuka menu berbagi perangkat...';
+ // Do not await fetch/Blob conversion before share: transient activation expires.
+ let operation;
+ try{operation=navigator.share({files:[p.file]});}catch(e){operation=Promise.reject(e);}
+ Promise.resolve(operation).then(()=>{
+  if(preparedShare===p)$('share-status').textContent='Menu berbagi selesai. Pastikan file dikirim ke kontak atau grup yang benar di WhatsApp.';
+ },e=>{
+  if(preparedShare===p)$('share-status').textContent=e?.name==='AbortError'?'Berbagi dibatalkan atau tidak ada aplikasi tujuan. PDF tetap siap; coba lagi atau unduh file.':'Menu berbagi tidak dapat dibuka. Coba lagi, atau unduh PDF lalu kirim secara manual melalui WhatsApp.';
+ }).finally(()=>{p.pending=false;if(preparedShare===p){$('share-send').disabled=!canSharePdf(p);$('share-close').disabled=false;}});
+}
+async function shareFromHistory(id){
+ if(state.active||!state.historyReady||state.historyKey!==historyFilterKey()||$('share-modal').open)return;
+ const row=state.historyRecords.find(r=>r.recordId===id);if(!row?.hasPdf)return;
+ clearError();setBusy(true,'Menyiapkan PDF asli untuk Share WA...');let file;
+ try{file=await fetchHistoryPdf(id);}catch(e){alertError('Tidak berhasil menyiapkan PDF untuk Share WA: '+e.message);}
+ finally{setBusy(false);}
+ // The network request may take longer than a user gesture. Show a real button
+ // rather than attempting to open the OS share sheet after an await.
+ if(file)openShareDialog(file);
 }
 function showHistoryDownload(blob,name,count){
  clearHistoryDownload();const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.className='btn btn-ghost';a.textContent=count===1?'⬇ Unduh PDF':'⬇ Unduh ZIP ('+count+' PDF)';
@@ -568,6 +623,10 @@ function init(){
  $('history-preview-prev').onclick=()=>changePreview(-1);$('history-preview-next').onclick=()=>changePreview(1);
  $('history-preview-minus').onclick=()=>changePreview(0,(historyPreview?.zoom||1)-.25);$('history-preview-plus').onclick=()=>changePreview(0,(historyPreview?.zoom||1)+.25);$('history-preview-fit').onclick=()=>changePreview(0,1);
  updateHistoryControls();
+ $('share-send').onclick=sharePreparedPdf;
+ $('share-close').onclick=()=>{if(!preparedShare?.pending)$('share-modal').close();};
+ $('share-modal').addEventListener('cancel',e=>{if(preparedShare?.pending)e.preventDefault();});
+ $('share-modal').addEventListener('close',()=>{if(!$('share-modal').open)clearShareDialog();});
  $('delete-cancel').onclick=closeDeleteDialog;
  $('delete-actor').oninput=validateDeleteDialog;$('delete-access-code').oninput=validateDeleteDialog;$('delete-phrase').oninput=validateDeleteDialog;
  $('delete-confirm').onclick=confirmDeleteFromHistory;

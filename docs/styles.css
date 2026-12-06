@@ -79,3 +79,10 @@
 #pass-view .pass-photo-card{min-height:195px;min-width:0}
 #pass-view .pass-photo-card .photo-big{height:auto;max-height:170px;background:transparent;object-fit:contain}
 @media(max-width:660px){#pass-view .pass-note-field{margin-left:36px}#pass-view .pass-check-row .check-controls{flex-wrap:wrap}#pass-view .pass-photo-card{min-height:175px}}
+
+/* R3.12: Share WA uses the native share sheet with an explicit PDF download fallback. */
+.btn-wa{background:#087b45;color:#fff;border-color:#087b45}.btn-wa:hover{background:#06663a}.btn-wa:disabled{opacity:.48;cursor:not-allowed}
+.history-table .history-action-cell{min-width:277px}.history-table .row-action.share-wa{background:#ecfdf5;color:#047857;border-color:#a7e4c4}
+.share-dialog{width:min(470px,calc(100vw - 28px));max-width:none;max-height:calc(100dvh - 28px);padding:0;border:1px solid #dbe2ef;border-radius:15px;background:#fff;color:#172033;box-shadow:0 20px 65px #0f172a45;overflow:auto}.share-dialog::backdrop{background:#071126ce}
+.share-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 20px;border-bottom:1px solid #e2e8f0}.share-head h3{margin:5px 0 0;font-size:18px}.share-head button{flex:none}.share-content{padding:20px}.share-file{display:flex;gap:12px;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px}.share-file>span{background:#fee2e2;color:#b91c1c;padding:10px 7px;border-radius:7px;font-weight:850;font-size:11px}.share-file>div{min-width:0}.share-file b{font-size:13px;overflow-wrap:anywhere;display:block}.share-file small{display:block;margin-top:5px;color:#64748b;font-size:11px}.share-content p{font-size:12px;line-height:1.65;color:#475569;min-height:38px;margin:15px 0}.share-actions{display:flex;gap:9px;flex-wrap:wrap}.share-actions .btn{display:inline-flex;align-items:center;justify-content:center;flex:1;text-decoration:none;text-align:center}.share-help{display:block;line-height:1.55;color:#64748b;margin-top:14px;font-size:11px}
+@media(max-width:660px){.share-head,.share-content{padding:15px}.share-actions .btn{flex:1 1 100%;min-height:44px}}
