@@ -1,5 +1,5 @@
 'use strict';
-/* FleetCheck R3.12. PDF file sharing, JSON transport with HTML form fallback, verified cloud save. */
+/* FleetCheck R3.15. PDF file sharing, JSON transport with HTML form fallback, verified cloud save. */
 const $ = (id) => document.getElementById(id);
 const ITEMS = window.MASTER_P2H.items;
 const P2H_SCHEMA = 'P2H-27-V1';
@@ -52,7 +52,7 @@ function initReferenceDropdowns() {
 }
 
 const state = {
-  view: 'p2h', step: 1, pPhotos: {}, cPhotos: {}, camera: null, passMode:'UNLOADING', passDrafts:{UNLOADING:{photos:{},conditions:{},notes:{},id:null,saved:false},LOADING:{photos:{},conditions:{},notes:{},id:null,saved:false}},
+  view: 'p2h', step: 1, cleanStep: 1, reviewed: {}, pPhotos: {}, cPhotos: {}, camera: null, passMode:'UNLOADING', passDrafts:{UNLOADING:{photos:{},conditions:{},notes:{},id:null,saved:false,step:1},LOADING:{photos:{},conditions:{},notes:{},id:null,saved:false,step:1}},
   stream: null, signatureSigned: false, signing: false, active: false,
   pId: null, cId: null, pSaved: false, cSaved: false, lastPdf: null, historyRecords: [], historyPage: 1, historyPages: 1, historyTotal: 0, historySelected: new Set(), historyReady: false, historyKey: '', bulkCancelled: false, deletionTarget: null
 };
@@ -64,7 +64,7 @@ function clearError(){$('global-alert').hidden=true;}
 function dateStr(d = new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function timeStr(d = new Date()){return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
 function uid(prefix){const d=new Date();const token=(globalThis.crypto?.randomUUID?.() || String(Math.random()).slice(2)).replace(/-/g,'').slice(0,10).toUpperCase();return `${prefix}-${dateStr(d).replace(/-/g,'')}-${token}`;}
-function setBusy(busy,label){state.active=busy;for(const id of ['submit-p2h','submit-clean','history-refresh','pass-loading-submit','pass-unloading-submit','pass-tab-LOADING','pass-tab-UNLOADING'])$(id).disabled=busy;$('pass-forms').inert=busy;validateDeleteDialog();updateHistoryControls();if(busy)toast(label||'Memproses...');}
+function setBusy(busy,label){state.active=busy;for(const id of ['submit-p2h','submit-clean','history-refresh','pass-loading-submit','pass-unloading-submit','pass-tab-LOADING','pass-tab-UNLOADING'])$(id).disabled=busy;$('pass-forms').inert=busy;validateDeleteDialog();updateHistoryControls();if(busy)toast(label||'Memproses...');updateDraftLocks();updateDraftStatus();}
 function setView(which){
  if(state.active)return;closeCamera();state.view=which;clearError();
  if(which==='p2h'&&state.pSaved)resetP2H();
@@ -76,9 +76,9 @@ function setView(which){
  for(const b of document.querySelectorAll('.nav'))b.classList.toggle('active',b.dataset.view===which);
  const cfg={p2h:['Pemeriksaan P2H','FORM INSPEKSI','Pemeriksaan kelayakan & perlengkapan container dan truck vendor.'],clean:['Kebersihan Truck','FORM KEBERSIHAN','Empat evidence kamera langsung termasuk Sterico Trap sebelum dan sesudah.'],pass:['Unloading/Loading Pass','FORM PEMERIKSAAN','Dokumentasi kondisi kendaraan sebelum dan sesudah aktivitas loading atau unloading.'],history:['Riwayat Form','ARSIP DIGITAL','Cari, lihat, unduh atau bagikan PDF; hapus dengan double verification.']}[which];
  $('page-title').textContent=cfg[0];$('page-eyebrow').textContent=cfg[1];$('page-subtitle').textContent=cfg[2];
- if(which==='history')loadHistory(1,true);window.scrollTo({top:0,behavior:'smooth'});
+ if(which==='history')loadHistory(1,true);rememberDraftView();updateDraftLocks();updateDraftStatus();window.scrollTo({top:0,behavior:'smooth'});
 }
-function setStep(n){state.step=n;for(let i=1;i<=3;i++){$(`p2h-step-${i}`).hidden=i!==n;}for(const s of document.querySelectorAll('.stepper [data-step]')){const sn=Number(s.dataset.step);s.classList.toggle('current',sn===n);s.classList.toggle('done',sn<n);}if(n===3)$('sign-name').textContent=selectedMasterValue('p-person')+' • '+selectedMasterValue('p-role');clearError();window.scrollTo({top:0,behavior:'smooth'});}
+function setStep(n){state.step=n;for(let i=1;i<=3;i++){$(`p2h-step-${i}`).hidden=i!==n;}for(const s of $('p2h-view').querySelectorAll('.stepper [data-step]')){const sn=Number(s.dataset.step);s.classList.toggle('current',sn===n);s.classList.toggle('done',sn<n);}if(n===3)$('sign-name').textContent=selectedMasterValue('p-person')+' • '+selectedMasterValue('p-role');clearError();updateDraftLocks();updateDraftStatus();if(!draftRestoring)window.scrollTo({top:0,behavior:'smooth'});}
 function renderChecklist(){const frag=[];let prev='';for(let idx=0;idx<ITEMS.length;idx++){const item=ITEMS[idx];if(item.section!==prev){prev=item.section;frag.push(`<div class="check-section">${safe(item.section)}</div>`);}const req=item.point?`<span class="check-tag">Titik ${item.point} • Foto Wajib</span>`:'';frag.push(`<div class="check-row" data-row="${item.row}"><div class="check-row-top"><span class="check-num">${String(idx+1).padStart(2,'0')}</span><div class="check-name">${safe(item.row===APAR_ROW?'Alat Pemadam Api (APAR)':item.label)}</div>${req}</div>${item.row===APAR_ROW?`<div class="apar-date-field fields-grid"><label for="p-apar-expiry">Expired Date (APAR)<input id="p-apar-expiry" type="date" aria-describedby="apar-date-help"><small id="apar-date-help">Wajib jika OK. Jika NOK dan tanggal tidak diketahui, isi keterangan.</small></label></div>`:''}<div class="check-controls" role="group" aria-label="Status ${safe(item.label)}"><label class="radio-label"><input type="radio" name="st-${item.row}" value="ok">OK</label><label class="radio-label nok"><input type="radio" name="st-${item.row}" value="nok">NOK</label></div><input class="check-note" data-note="${item.row}" maxlength="72" placeholder="Keterangan NOK wajib diisi" hidden><div class="photo-row"><button type="button" class="btn-photo" data-photo="${item.row}">📷 Ambil Foto</button><span class="photo-status" data-photo-status="${item.row}">${item.point?'Foto wajib': 'Wajib jika NOK / opsional jika OK'}</span><img class="photo-thumb" data-thumb="${item.row}" hidden alt="Pratinjau foto evidence"></div></div>`);} $('p2h-checklist').innerHTML=frag.join('');
   for(const el of $('p2h-checklist').querySelectorAll('.check-row')) {const row=Number(el.dataset.row);el.querySelectorAll('input[type=radio]').forEach(inp=>inp.addEventListener('change',()=>{const nok=el.querySelector('input[value=nok]').checked;el.classList.toggle('is-nok',nok);el.querySelector('.check-note').hidden=!nok;if(row===APAR_ROW)$('p-apar-expiry').required=!nok;updatePhotoRow(row);}));}
   for(const btn of document.querySelectorAll('[data-photo]'))btn.addEventListener('click',()=>{const item=ITEMS.find(i=>i.row===Number(btn.dataset.photo));openCamera('p2h',item.row,item.label);});
@@ -94,15 +94,74 @@ function renderClean(){
 }
 function gatherP2H(){const d={checklist_version:P2H_SCHEMA,person_name:selectedMasterValue('p-person'),role:selectedMasterValue('p-role'),truck:value('p-truck'),container:value('p-container'),plate:selectedMasterValue('p-plate'),apar_expiry_date:value('p-apar-expiry'),kilometer:value('p-km'),inspection_date:value('p-date'),inspection_time:value('p-time'),additional_notes:value('p-notes'),checks:{}};for(const item of ITEMS){const status=document.querySelector(`input[name="st-${item.row}"]:checked`)?.value||'';d.checks[item.row]={number:item.number,label:item.label,status,note:document.querySelector(`[data-note="${item.row}"]`).value.trim()};}d.checks[APAR_ROW].expiry_date=d.apar_expiry_date;return d;}
 function validCalendarDate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;}
-function validateP2H(d){for(const [field,label] of [['person_name','Nama pembuat'],['role','Peran pembuat'],['truck','Truck'],['container','Container'],['plate','Nomor polisi'],['kilometer','Kilometer'],['inspection_date','Tanggal'],['inspection_time','Jam']])if(!d[field])throw new Error(label+' wajib diisi.');for(const item of ITEMS){const s=d.checks[item.row];if(!['ok','nok'].includes(s.status))throw new Error('Checklist belum diisi: '+item.label);if(item.row===APAR_ROW){if(s.status==='ok'&&!d.apar_expiry_date)throw new Error('Expired Date APAR wajib diisi jika hasil OK.');if(d.apar_expiry_date&&!validCalendarDate(d.apar_expiry_date))throw new Error('Expired Date APAR tidak valid.');}if(s.status==='nok'&&!s.note)throw new Error('Keterangan NOK wajib: '+item.label);if((item.point||s.status==='nok')&&!state.pPhotos[item.row])throw new Error('Foto evidence wajib: '+item.label);}return true;}
-function validateClean(){
- if(!selectedMasterValue('c-driver') || !selectedMasterValue('c-plate') || !value('c-date'))throw new Error('Isi nama driver, nomor polisi, dan tanggal. Pilihan Others harus diisi manual.');
- for(const a of window.FleetPdf.cleanAreas)if(!state.cPhotos[a.key])throw new Error('Foto wajib: '+a.title+'. Buka kamera langsung.');
+function validTime(s){return /^([01]\d|2[0-3]):[0-5]\d$/.test(s);}
+function validationError(message,target){const e=new Error(message);e.target=target;throw e;}
+function requiredField(v,label,id,max){if(!v||!v.replace(/[\u0000-\u001f]/g,' ').trim()||v==='__other__')validationError(label+' wajib diisi.',()=>$(id));if(v.length>max)validationError(label+' maksimal '+max+' karakter.',()=>$(id));}
+function requiredMaster(id,v,label,max){requiredField(v,label,value(id)===OTHER?id+'-other':id,max);}
+function checkDate(v,label,id){if(!validCalendarDate(v)||Number(v.slice(0,4))<100)validationError(label+' wajib diisi dengan tanggal yang valid.',()=>$(id));}
+function checkTime(v,label,id){if(!validTime(v))validationError(label+' wajib diisi dengan jam yang valid.',()=>$(id));}
+function checkPhoto(photo,label,target){if(!photo||!validDraftImage(photo.dataUrl,'image/jpeg',450000)||!String(photo.capturedAt||'').trim()||String(photo.capturedAt).length>80)validationError('Foto evidence wajib / tidak valid: '+label+'. Ambil foto melalui kamera langsung.',target);}
+function validateP2H(d){
+ requiredMaster('p-person',d.person_name,'Nama pembuat',80);requiredMaster('p-role',d.role,'Peran pembuat',30);
+ requiredField(d.truck,'Truck','p-truck',50);requiredField(d.container,'Container','p-container',50);requiredMaster('p-plate',d.plate,'Nomor polisi',24);requiredField(d.kilometer,'Kilometer','p-km',24);
+ checkDate(d.inspection_date,'Tanggal pemeriksaan','p-date');checkTime(d.inspection_time,'Jam pemeriksaan','p-time');
+ if(d.additional_notes.length>300)validationError('Catatan tambahan maksimal 300 karakter.',()=> $('p-notes'));
+ for(const item of ITEMS){const row=item.row,check=d.checks[row],label='Item '+item.number+' - '+item.label,group=()=>document.querySelector(`[data-row="${row}"]`);
+  if(!['ok','nok'].includes(check.status))validationError('Checklist belum diisi: '+label,group);
+  if(row===APAR_ROW&& (check.status==='ok'||d.apar_expiry_date))checkDate(d.apar_expiry_date,'Expired Date APAR','p-apar-expiry');
+  if(check.status==='nok'&&!check.note)validationError('Keterangan NOK wajib: '+label,()=>document.querySelector(`[data-note="${row}"]`));
+  if(check.note.length>72)validationError('Keterangan maksimal 72 karakter: '+label,()=>document.querySelector(`[data-note="${row}"]`));
+  if(item.point||check.status==='nok'||state.pPhotos[row])checkPhoto(state.pPhotos[row],label,()=>document.querySelector(`[data-photo="${row}"]`));
+ }return true;
 }
-function reviewP2H(){const d=gatherP2H();validateP2H(d);const fields=[['Pembuat',d.person_name],['Peran',d.role],['No. Polisi',d.plate],['Truck',d.truck],['Container',d.container],['Kilometer',d.kilometer],['Tanggal / Jam',`${d.inspection_date} • ${d.inspection_time}`],['Foto Evidence',`${Object.keys(state.pPhotos).length} foto`]];const rows=ITEMS.map((item,i)=>{const s=d.checks[item.row],has=!!state.pPhotos[item.row];return `<tr><td>${i+1}</td><td>${safe(item.row===APAR_ROW?'Alat Pemadam Api (APAR)':item.label)}${item.row===APAR_ROW?`<small style="display:block;color:#334155">Expired Date: ${safe(d.apar_expiry_date?d.apar_expiry_date.split('-').reverse().join('/'):'Tidak diketahui')}</small>`:''}${s.note?`<small style="display:block;color:#64748b">${safe(s.note)}</small>`:''}</td><td><span class="pill ${s.status}">${s.status.toUpperCase()}</span></td><td>${has?'📷 Ya':'—'}</td></tr>`;}).join('');const photosPreview=ITEMS.filter(item=>state.pPhotos[item.row]).map(item=>{const p=state.pPhotos[item.row];return `<div class="review-photo"><img src="${p.dataUrl}" alt="Foto ${safe(item.label)}"><div><b>${safe(item.point?'Item '+item.number+' / Titik '+item.point:'Item '+item.number+' - '+item.label)}</b><small>${safe(p.capturedAt)} • ${safe(d.checks[item.row].status.toUpperCase())}</small></div></div>`;}).join('');$('review-p2h').innerHTML=`<div class="review-meta">${fields.map(([a,b])=>`<div class="review-field"><small>${a}</small><b>${safe(b)}</b></div>`).join('')}</div><div style="overflow-x:auto"><table class="review-table"><thead><tr><th>No.</th><th>Pemeriksaan</th><th>Status</th><th>Foto</th></tr></thead><tbody>${rows}</tbody></table></div><div class="section-title"><div><span>📷</span><b>Review Foto Evidence (${Object.keys(state.pPhotos).length})</b></div></div><div class="review-gallery">${photosPreview}</div>${d.additional_notes?`<div class="notice"><span>📝</span><div><b>Catatan</b><p>${safe(d.additional_notes)}</p></div></div>`:''}`;setStep(2);}
+function gatherClean(){return {driver:selectedMasterValue('c-driver'),plate:selectedMasterValue('c-plate'),type:value('c-type'),date:value('c-date')};}
+function validateClean(d=gatherClean()){
+ requiredMaster('c-driver',d.driver,'Nama driver',80);requiredMaster('c-plate',d.plate,'Nomor polisi',24);
+ if(!['Harian (Sapu + Fakum)','Mingguan (Lap Basah + Fakum)'].includes(d.type))validationError('Pilih jenis pembersihan yang valid.',()=> $('c-type'));
+ checkDate(d.date,'Tanggal kegiatan','c-date');
+ for(const a of window.FleetPdf.cleanAreas)checkPhoto(state.cPhotos[a.key],a.label,()=>document.querySelector(`[data-clean-photo="${a.key}"]`));return true;
+}
+// A review is bound to the exact form data and evidence, not just a visible step.
+// Fingerprints are runtime-only; restored review pages are rebuilt and validated.
+const reviewStep=key=>key==='p2h'?state.step:key==='clean'?state.cleanStep:state.passDrafts[key].step;
+function reviewContent(key){const data=key==='p2h'?gatherP2H():key==='clean'?gatherClean():gatherPass(key);const photos=key==='p2h'?state.pPhotos:key==='clean'?state.cPhotos:state.passDrafts[key].photos;return {data,photos};}
+function reviewFingerprint(key){const {data,photos}=reviewContent(key);return JSON.stringify([data,Object.keys(photos).sort().map(k=>[k,photos[k].dataUrl,photos[k].capturedAt,photos[k].label])]);}
+function approveReview(key){state.reviewed[key]=reviewFingerprint(key);}
+function requireReview(key){if(reviewStep(key)!==(key==='p2h'?3:2)||!state.reviewed[key]||state.reviewed[key]!==reviewFingerprint(key))validationError('Periksa kembali data pada tahap Review sebelum Generate PDF & Simpan.');}
+function canAdvance(key){return !state.active&&!draftBooting&&!draftSlots[key].conflict&&!draftIsSaved(key);}
+function clearValidation(){document.querySelectorAll('.validation-invalid').forEach(el=>el.classList.remove('validation-invalid'));document.querySelectorAll('[data-fc-invalid]').forEach(el=>{el.removeAttribute('aria-invalid');el.removeAttribute('data-fc-invalid');});document.querySelectorAll('.validation-inline').forEach(el=>el.remove());}
+function setFormStep(key,n){
+ if(key==='p2h'){setStep(n);return;}
+ const prefix=key==='clean'?'clean':passPrefix(key),root=key==='clean'?$('clean-view'):$('pass-panel-'+key);
+ if(key==='clean')state.cleanStep=n;else state.passDrafts[key].step=n;
+ $(prefix+'-step-1').hidden=n!==1;$(prefix+'-step-2').hidden=n!==2;
+ for(const el of root.querySelectorAll('.stepper [data-step]')){const i=Number(el.dataset.step);el.classList.toggle('current',i===n);el.classList.toggle('done',i<n);}
+ clearError();updateDraftLocks();updateDraftStatus();if(!draftRestoring)window.scrollTo({top:0,behavior:'smooth'});
+}
+function editReviewedForm(key){if(!canAdvance(key)||draftSlots[key].pending)return;delete state.reviewed[key];if(key==='p2h')clearSignature();clearValidation();setFormStep(key,1);markDraft(key);}
+function handleFormError(key,e,signature=false){
+ clearValidation();
+ if(!signature){delete state.reviewed[key];if(key==='p2h'&&!draftSlots[key].pending)clearSignature();setFormStep(key,1);if(!draftSlots[key].pending)markDraft(key);}
+ alertError(e.message);const target=typeof e.target==='function'?e.target():null;
+ if(target){const box=target.closest('.check-row,.photo-card,.signature-frame,.select-other-field')||target;box.classList.add('validation-invalid');target.setAttribute('aria-invalid','true');target.setAttribute('data-fc-invalid','');const msg=document.createElement('small');msg.className='validation-inline';msg.textContent=e.message;box.insertAdjacentElement('afterend',msg);requestAnimationFrame(()=>{const focus=target.matches('input,select,textarea,button,canvas')?target:target.querySelector('input,select,textarea,button');focus?.focus({preventScroll:true});box.scrollIntoView({behavior:'smooth',block:'center'});});}
+}
+function reviewMeta(fields){return `<div class="review-meta">${fields.map(([a,b])=>`<div class="review-field"><small>${safe(a)}</small><b>${safe(b)}</b></div>`).join('')}</div>`;}
+function reviewGallery(areas,photos){return `<div class="section-title"><div><span>📷</span><b>Review Foto Evidence (${areas.length})</b></div></div><div class="review-gallery">${areas.map(a=>{const p=photos[a.key];return `<div class="review-photo"><img src="${safe(p.dataUrl)}" alt="${safe(a.label)}"><div><b>${safe((a.number?String(a.number).padStart(2,'0')+'. ':'')+a.label)}</b><small>${safe(p.capturedAt)}</small></div></div>`;}).join('')}</div>`;}
+function reviewOther(key){
+ const {data,photos}=reviewContent(key);let fields,checks='',areas;
+ if(key==='clean'){validateClean(data);fields=[['Nama Driver',data.driver],['Nomor Polisi',data.plate],['Jenis Pembersihan',data.type],['Tanggal Kegiatan',data.date]];areas=window.FleetPdf.cleanAreas.map((a,i)=>({...a,number:i+1}));}
+ else{validatePass(key,data);fields=[['Nama Checker',data.checker],['Nomor Polisi Kendaraan yang dicheck',data.plate],['Tanggal / Jam',data.date+' • '+data.time],['Jenis Kegiatan',key==='LOADING'?'Loading Pass':'Unloading Pass']];areas=window.FleetPdf.passEvidenceAreas(data,photos);
+  checks=`<div class="section-title"><div><span>✓</span><b>Hasil Pemeriksaan Kondisi Truck</b></div></div><div class="review-table-wrap"><table class="review-table"><thead><tr><th>Pemeriksaan</th><th>Jawaban</th><th>Keterangan</th><th>Foto</th></tr></thead><tbody>${window.FleetPdf.passChecks.map(c=>`<tr><td>${safe(c.letter+'. '+c.label)}</td><td><span class="pill ${data.conditions[c.key]==='ya'?'nok':'ok'}">${data.conditions[c.key]==='ya'?'Iya':'Tidak'}</span></td><td>${safe(data[c.key+'_note']||'—')}</td><td>${photos['detail_'+c.key]?'📷 Ya':'—'}</td></tr>`).join('')}</tbody></table></div>`;
+ }
+ $(key==='clean'?'review-clean':passPrefix(key)+'-review').innerHTML=reviewMeta(fields)+checks+reviewGallery(areas,photos);approveReview(key);setFormStep(key,2);
+}
+function startReview(key){if(!canAdvance(key))return;clearValidation();try{if(key==='p2h')reviewP2H();else reviewOther(key);markDraft(key);}catch(e){handleFormError(key,e);}}
+function goToSign(){if(!canAdvance('p2h')||state.step!==2)return;try{validateP2H(gatherP2H());if(!state.reviewed.p2h||state.reviewed.p2h!==reviewFingerprint('p2h'))validationError('Data berubah. Lakukan Review kembali.');setStep(3);markDraft('p2h');}catch(e){handleFormError('p2h',e);}}
+
+function reviewP2H(){const d=gatherP2H();validateP2H(d);const fields=[['Pembuat',d.person_name],['Peran',d.role],['No. Polisi',d.plate],['Truck',d.truck],['Container',d.container],['Kilometer',d.kilometer],['Tanggal / Jam',`${d.inspection_date} • ${d.inspection_time}`],['Foto Evidence',`${Object.keys(state.pPhotos).length} foto`]];const rows=ITEMS.map((item,i)=>{const s=d.checks[item.row],has=!!state.pPhotos[item.row];return `<tr><td>${i+1}</td><td>${safe(item.row===APAR_ROW?'Alat Pemadam Api (APAR)':item.label)}${item.row===APAR_ROW?`<small style="display:block;color:#334155">Expired Date: ${safe(d.apar_expiry_date?d.apar_expiry_date.split('-').reverse().join('/'):'Tidak diketahui')}</small>`:''}${s.note?`<small style="display:block;color:#64748b">${safe(s.note)}</small>`:''}</td><td><span class="pill ${s.status}">${s.status.toUpperCase()}</span></td><td>${has?'📷 Ya':'—'}</td></tr>`;}).join('');const photosPreview=ITEMS.filter(item=>state.pPhotos[item.row]).map(item=>{const p=state.pPhotos[item.row];return `<div class="review-photo"><img src="${p.dataUrl}" alt="Foto ${safe(item.label)}"><div><b>${safe(item.point?'Item '+item.number+' / Titik '+item.point:'Item '+item.number+' - '+item.label)}</b><small>${safe(p.capturedAt)} • ${safe(d.checks[item.row].status.toUpperCase())}</small></div></div>`;}).join('');$('review-p2h').innerHTML=`<div class="review-meta">${fields.map(([a,b])=>`<div class="review-field"><small>${a}</small><b>${safe(b)}</b></div>`).join('')}</div><div style="overflow-x:auto"><table class="review-table"><thead><tr><th>No.</th><th>Pemeriksaan</th><th>Status</th><th>Foto</th></tr></thead><tbody>${rows}</tbody></table></div><div class="section-title"><div><span>📷</span><b>Review Foto Evidence (${Object.keys(state.pPhotos).length})</b></div></div><div class="review-gallery">${photosPreview}</div>${d.additional_notes?`<div class="notice"><span>📝</span><div><b>Catatan</b><p>${safe(d.additional_notes)}</p></div></div>`:''}`;approveReview('p2h');setStep(2);}
 function resetP2H(){
  if(state.active)return;
- state.pPhotos={};state.pId=null;state.pSaved=false;state.lastPdf=null;
+ delete state.reviewed.p2h;$('review-p2h').replaceChildren();clearValidation();state.pPhotos={};state.pId=null;state.pSaved=false;state.lastPdf=null;
  for(const id of ['p-person','p-role','p-plate']){$(id).value='';syncOtherInput(id);}
  for(const id of ['p-truck','p-container','p-km','p-notes'])$(id).value='';
  $('p-date').value=dateStr();$('p-time').value=timeStr();
@@ -110,9 +169,9 @@ function resetP2H(){
 }
 function resetClean(){
  if(state.active)return;
- state.cPhotos={};state.cId=null;state.cSaved=false;
+ delete state.reviewed.clean;$('review-clean').replaceChildren();clearValidation();state.cPhotos={};state.cId=null;state.cSaved=false;
  for(const id of ['c-driver','c-plate']){$(id).value='';syncOtherInput(id);}
- $('c-type').selectedIndex=0;$('c-date').value=dateStr();renderClean();
+ $('c-type').selectedIndex=0;$('c-date').value=dateStr();renderClean();setFormStep('clean',1);
  clearSavedResultLinks();$('save-result').hidden=true;$('clean-view').hidden=false;clearError();
 }
 
@@ -124,6 +183,7 @@ function renderPassForms(){
  $('pass-forms').innerHTML=passModes.map(mode=>{
   const id=passPrefix(mode),title=mode==='LOADING'?'Loading':'Unloading';
   return `<section id="pass-panel-${mode}" role="tabpanel" aria-labelledby="pass-tab-${mode}" ${mode!==state.passMode?'hidden':''}>
+   <div class="stepper" aria-label="Tahapan ${title} Pass"><span class="current" data-step="1"><i>1</i> Form &amp; Foto</span><span data-step="2"><i>2</i> Review</span></div><div id="${id}-step-1">
    <div class="section-title"><div><span>01</span><b>Identitas Pemeriksaan ${title}</b></div><small>* Wajib diisi</small></div>
    <div class="fields-grid"><label>Nama Checker *<input id="${id}-checker" maxlength="80" placeholder="Ketik nama checker" autocomplete="off" required></label>
     <div class="select-other-field"><label for="${id}-plate">Nomor Polisi Kendaraan yang dicheck *</label><select id="${id}-plate" aria-controls="${id}-plate-other" required><option value="">-- Pilih nomor polisi --</option></select><label class="other-field" id="${id}-plate-other-wrap" for="${id}-plate-other" hidden>Nomor polisi lainnya *<input id="${id}-plate-other" maxlength="24" placeholder="Ketik nomor polisi" disabled></label></div>
@@ -131,15 +191,16 @@ function renderPassForms(){
    </div><div class="section-title"><div><span>02</span><b>Foto Evidence ${title}</b></div><small>5 foto utama wajib</small></div>
    <div class="notice"><span>📷</span><div><b>Urutan dokumentasi ${title}</b><p>Ambil lima foto utama sesuai urutan kegiatan. Pada Kondisi Dalam Truck, jawab A-D. Jika Iya, isi keterangan dan ambil foto detail.</p></div></div>
    <div id="${id}-photos" class="pass-photo-list"></div>
-   <div class="actions"><button type="button" class="btn btn-ghost" id="${id}-new">Form Baru</button><button type="button" class="btn btn-primary" id="${id}-submit">Generate PDF &amp; Simpan →</button></div></section>`;
+   <div class="actions"><button type="button" class="btn btn-ghost" id="${id}-new">Reset Form</button><button type="button" class="btn btn-primary" id="${id}-go-review">Next: Review →</button></div></div>
+   <div id="${id}-step-2" hidden><div class="section-title"><div><span>✓</span><b>Review Hasil Pemeriksaan ${title}</b></div></div><div class="notice"><span>✓</span><div><b>Seluruh pengisian wajib telah lengkap.</b><p>Periksa identitas, hasil pemeriksaan, keterangan dan foto sebelum menyimpan.</p></div></div><div id="${id}-review"></div><div class="actions"><button type="button" class="btn btn-ghost" id="${id}-edit">← Edit Form</button><button type="button" class="btn btn-primary" id="${id}-submit">Generate PDF &amp; Simpan</button></div></div></section>`;
  }).join('');
  for(const mode of passModes){
   const id=passPrefix(mode),select=$(id+'-plate');for(const plate of MASTER.plates)select.add(new Option(plate,plate));select.add(new Option('Others - Isi manual',OTHER));
   select.onchange=()=>syncOtherInput(id+'-plate');syncOtherInput(id+'-plate');
   $(id+'-plate-other').onblur=e=>e.target.value=e.target.value.toUpperCase().replace(/\s+/g,' ').trim();
   $(id+'-date').value=dateStr();$(id+'-time').value=timeStr();
-  $(id+'-new').onclick=()=>{if(!state.active&&confirm('Kosongkan form dan foto '+mode+'?'))resetPass(mode);};
-  $(id+'-submit').onclick=()=>submitPass(mode);
+  $(id+'-new').onclick=()=>resetDraftConfirmed(mode);
+  $(id+'-go-review').onclick=()=>startReview(mode);$(id+'-edit').onclick=()=>editReviewedForm(mode);$(id+'-submit').onclick=()=>submitPass(mode);
   $('pass-tab-'+mode).onclick=()=>switchPassMode(mode);
   renderPassPhotos(mode);
  }
@@ -148,6 +209,7 @@ function switchPassMode(mode){
  if(state.active||!passModes.includes(mode))return;closeCamera();state.passMode=mode;clearError();
  if(state.passDrafts[mode].saved)resetPass(mode);
  for(const m of passModes){const tab=$('pass-tab-'+m);tab.setAttribute('aria-selected',String(m===mode));tab.classList.toggle('btn-primary',m===mode);tab.classList.toggle('btn-ghost',m!==mode);$('pass-panel-'+m).hidden=m!==mode;}
+ rememberDraftView();updateDraftLocks();updateDraftStatus();
 }
 function renderPassPhotos(mode){
  const id=passPrefix(mode),draft=state.passDrafts[mode],areas=window.FleetPdf.passAreas[mode],checks=window.FleetPdf.passChecks;
@@ -174,35 +236,40 @@ function renderPassPhotos(mode){
 }
 function resetPass(mode){
  if(state.active)return;
- state.passDrafts[mode]={photos:{},conditions:{},notes:{},id:null,saved:false};
- const id=passPrefix(mode);$(id+'-checker').value='';$(id+'-plate').value='';syncOtherInput(id+'-plate');$(id+'-date').value=dateStr();$(id+'-time').value=timeStr();renderPassPhotos(mode);clearError();clearSavedResultLinks();$('save-result').hidden=true;$('pass-view').hidden=false;
+ delete state.reviewed[mode];$(passPrefix(mode)+'-review').replaceChildren();clearValidation();state.passDrafts[mode]={photos:{},conditions:{},notes:{},id:null,saved:false,step:1};
+ const id=passPrefix(mode);$(id+'-checker').value='';$(id+'-plate').value='';syncOtherInput(id+'-plate');$(id+'-date').value=dateStr();$(id+'-time').value=timeStr();renderPassPhotos(mode);setFormStep(mode,1);clearError();clearSavedResultLinks();$('save-result').hidden=true;$('pass-view').hidden=false;
 }
 function gatherPass(mode){
  const id=passPrefix(mode),draft=state.passDrafts[mode];
  return {pass_schema:window.FleetPdf.passSchema,type:mode,checker:value(id+'-checker'),plate:selectedMasterValue(id+'-plate'),date:value(id+'-date'),time:value(id+'-time'),conditions:{...draft.conditions},...Object.fromEntries(window.FleetPdf.passChecks.map(c=>[c.key+'_note',draft.conditions[c.key]==='ya'?(draft.notes[c.key]||'').trim():'']))};
 }
 function validatePass(mode,data){
- if(!data.checker||!data.plate||!validCalendarDate(data.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(data.time))throw new Error('Isi nama checker, nomor polisi, tanggal dan jam kegiatan dengan benar.');
- for(const c of window.FleetPdf.passChecks)if(!['ya','tidak'].includes(data.conditions[c.key]))throw new Error('Jawab pemeriksaan: '+c.label);
- for(const c of window.FleetPdf.passChecks){if(data.conditions[c.key]==='ya'){const note=data[c.key+'_note'];if(!note)throw new Error(c.letter+'. '+c.label+' - Keterangan wajib diisi.');if(note.length>150)throw new Error(c.letter+'. Keterangan maksimal 150 karakter.');}}
- for(const a of window.FleetPdf.passEvidenceAreas(data))if(!state.passDrafts[mode].photos[a.key])throw new Error('Foto wajib: '+a.label);
+ const id=passPrefix(mode),draft=state.passDrafts[mode],root=$('pass-panel-'+mode);
+ requiredField(data.checker,'Nama checker',id+'-checker',80);requiredMaster(id+'-plate',data.plate,'Nomor polisi kendaraan',24);checkDate(data.date,'Tanggal kegiatan',id+'-date');checkTime(data.time,'Jam kegiatan',id+'-time');
+ // Walk the form in visual order, including conditional checks at the inside step.
+ for(const a of window.FleetPdf.passAreas[mode]){
+  if(a.key!=='inside'){checkPhoto(draft.photos[a.key],a.label,()=>root.querySelector(`[data-pass-photo="${a.key}"]`));continue;}
+  for(const c of window.FleetPdf.passChecks){const answer=data.conditions[c.key],label=c.letter+'. '+c.label,card=()=>root.querySelector(`[data-pass-check="${c.key}"]`);if(!['ya','tidak'].includes(answer))validationError('Jawab pemeriksaan: '+label,card);if(answer==='ya')requiredField(data[c.key+'_note'],'Keterangan '+label,id+'-'+c.key+'-note',150);const key='detail_'+c.key;if(answer==='ya'||draft.photos[key])checkPhoto(draft.photos[key],label,()=>root.querySelector(`[data-pass-photo="${key}"]`));}
+ }return true;
 }
+
 async function submitPass(mode){
- if(state.active)return;const draft=state.passDrafts[mode],data=gatherPass(mode);
- try{validatePass(mode,data);}catch(e){return alertError(e.message);}
+ if(!canAdvance(mode)||state.view!=='pass'||state.passMode!==mode)return;const draft=state.passDrafts[mode],data=gatherPass(mode);
+ try{validatePass(mode,data);requireReview(mode);}catch(e){return handleFormError(mode,e);}
  setBusy(true,'Membuat PDF '+mode+' PASS...');
  try{
   const health=await checkCloudReady();if(health.passSchemaVersion!==window.FleetPdf.passSchema)throw new Error('Backend belum mendukung Unloading/Loading Pass. Update Code.gs Build R3.11 dan Deploy New version.');
   if(!draft.id)draft.id=uid(mode);
   const photos=Object.fromEntries(window.FleetPdf.passEvidenceAreas(data,draft.photos).map(a=>[a.key,{...draft.photos[a.key],label:a.label}]));
   const bytes=await window.FleetPdf.passReport(data,photos,draft.id);
+  await prepareDraftSubmit(mode);
   const result=await postGAS({action:'savePass',recordId:draft.id,data,photos,pdfDataUrl:await bytesToDataURL(bytes,'application/pdf')});
-  await showVerifiedSave(result,draft.id,bytes,mode+' PASS Tersimpan');draft.saved=true;
+  await showVerifiedSave(result,draft.id,bytes,mode+' PASS Tersimpan');draft.saved=true;await completeDraft(mode);
  }catch(e){alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}finally{setBusy(false);}
 }
 
 async function openCamera(kind,key,label,mode){
- if(state.active)return;clearError();
+ if(state.active||draftBooting||reviewStep(kind==='pass'?mode:kind)!==1||draftSlots[kind==='pass'?mode:kind]?.pending||draftSlots[kind==='pass'?mode:kind]?.conflict)return;clearValidation();clearError();
  let clearFollowing=[];
  if(kind==='clean'){
   const areas=window.FleetPdf.cleanAreas,index=areas.findIndex(a=>a.key===key);
@@ -223,14 +290,14 @@ async function openCamera(kind,key,label,mode){
 function closeCamera(){if(state.stream){for(const t of state.stream.getTracks())t.stop();state.stream=null;}$('camera-video').srcObject=null;$('camera-modal').hidden=true;state.camera=null;}
 function captureCamera(){const c=state.camera,v=$('camera-video');if(!c||!v.videoWidth)throw new Error('Kamera belum siap.');const ratio=Math.min(1,1280/v.videoWidth,960/v.videoHeight);const w=Math.round(v.videoWidth*ratio),h=Math.round(v.videoHeight*ratio);const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d');ctx.drawImage(v,0,0,w,h);
   const d=new Date();const ts=d.toLocaleString('id-ID',{hour12:false});const plate=(c.kind==='p2h'?selectedMasterValue('p-plate'):c.kind==='pass'?selectedMasterValue(passField(c.mode,'plate')):selectedMasterValue('c-plate')).toUpperCase().slice(0,28);ctx.fillStyle='rgba(10,17,34,0.80)';ctx.fillRect(0,h-39,w,39);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(12,Math.round(w/90))}px Arial`;ctx.fillText(`FleetCheck • ${plate||'KENDARAAN'} • ${c.kind==='p2h'?'P2H '+(ITEMS.find(i=>i.row===Number(c.key))?.number||c.key):String(c.label).slice(0,45)}`,12,h-23);ctx.font=`${Math.max(10,Math.round(w/110))}px Arial`;ctx.fillText(`Waktu perangkat: ${ts}`,12,h-8);
-  let dataUrl=canvas.toDataURL('image/jpeg',.68);for(const quality of [.60,.52,.45,.38,.32]){if(dataUrl.length<420000)break;dataUrl=canvas.toDataURL('image/jpeg',quality);}if(dataUrl.length>450000)throw new Error('Foto terlalu besar untuk dikirim. Coba arahkan ulang kamera.');const item={dataUrl,capturedAt:ts,label:c.label};if(c.kind==='p2h'){state.pPhotos[c.key]=item;updatePhotoRow(Number(c.key));}else if(c.kind==='pass'){const draft=state.passDrafts[c.mode];for(const key of c.clearFollowing||[])delete draft.photos[key];draft.photos[c.key]=item;renderPassPhotos(c.mode);}else{for(const key of c.clearFollowing||[])delete state.cPhotos[key];state.cPhotos[c.key]=item;renderClean();}closeCamera();toast('Foto diambil langsung dari kamera.');}
+  let dataUrl=canvas.toDataURL('image/jpeg',.68);for(const quality of [.60,.52,.45,.38,.32]){if(dataUrl.length<420000)break;dataUrl=canvas.toDataURL('image/jpeg',quality);}if(dataUrl.length>450000)throw new Error('Foto terlalu besar untuk dikirim. Coba arahkan ulang kamera.');const item={dataUrl,capturedAt:ts,label:c.label};if(c.kind==='p2h'){state.pPhotos[c.key]=item;updatePhotoRow(Number(c.key));}else if(c.kind==='pass'){const draft=state.passDrafts[c.mode];for(const key of c.clearFollowing||[])delete draft.photos[key];draft.photos[c.key]=item;renderPassPhotos(c.mode);}else{for(const key of c.clearFollowing||[])delete state.cPhotos[key];state.cPhotos[c.key]=item;renderClean();}closeCamera();markDraft(c.kind==='pass'?c.mode:c.kind);toast('Foto diambil langsung dari kamera.');}
 /* Signature canvas: transparent PNG and no upload. */
 const sigCanvas=$('signature'),sigCtx=sigCanvas.getContext('2d');sigCtx.lineCap='round';sigCtx.lineJoin='round';sigCtx.strokeStyle='#0f172a';sigCtx.lineWidth=3;
 function clearSignature(){sigCtx.clearRect(0,0,sigCanvas.width,sigCanvas.height);state.signatureSigned=false;}
 function pointFromEvent(e){const r=sigCanvas.getBoundingClientRect();return {x:(e.clientX-r.left)*sigCanvas.width/Math.max(r.width,1),y:(e.clientY-r.top)*sigCanvas.height/Math.max(r.height,1)};}
-sigCanvas.addEventListener('pointerdown',(e)=>{if(state.active)return;state.signing=true;sigCanvas.setPointerCapture(e.pointerId);const p=pointFromEvent(e);sigCtx.beginPath();sigCtx.moveTo(p.x,p.y);e.preventDefault();});
+sigCanvas.addEventListener('pointerdown',(e)=>{if(state.active||draftBooting||draftSlots.p2h.pending||draftSlots.p2h.conflict)return;state.signing=true;sigCanvas.setPointerCapture(e.pointerId);const p=pointFromEvent(e);sigCtx.beginPath();sigCtx.moveTo(p.x,p.y);e.preventDefault();});
 sigCanvas.addEventListener('pointermove',(e)=>{if(!state.signing)return;const p=pointFromEvent(e);sigCtx.lineTo(p.x,p.y);sigCtx.stroke();state.signatureSigned=true;e.preventDefault();});
-for(const name of ['pointerup','pointercancel','lostpointercapture'])sigCanvas.addEventListener(name,()=>state.signing=false);
+for(const name of ['pointerup','pointercancel','lostpointercapture'])sigCanvas.addEventListener(name,()=>{const wasSigning=state.signing;state.signing=false;if(wasSigning&&state.signatureSigned){clearValidation();clearError();markDraft('p2h');}});
 function signaturePNG(){if(!state.signatureSigned)throw new Error('Tanda tangan pembuat belum digambar.');const dat=sigCtx.getImageData(0,0,sigCanvas.width,sigCanvas.height).data;let minX=sigCanvas.width,minY=sigCanvas.height,maxX=0,maxY=0,ink=0;for(let y=0;y<sigCanvas.height;y++)for(let x=0;x<sigCanvas.width;x++){const a=dat[(y*sigCanvas.width+x)*4+3];if(a>85){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);ink++;}}if(ink<80)throw new Error('Tanda tangan terlalu kecil, mohon gambar ulang.');const pad=10;const crop=document.createElement('canvas');crop.width=maxX-minX+1+2*pad;crop.height=maxY-minY+1+2*pad;crop.getContext('2d').drawImage(sigCanvas,minX-pad,minY-pad,crop.width,crop.height,0,0,crop.width,crop.height);return crop.toDataURL('image/png');}
 function pdfSafe(s){return String(s??'').normalize('NFKD').replace(/[^\x20-\x7e\xA0-\xFF]/g,'?');}
 function widthFit(text,font,maxWidth,size=7,minSize=3.9){let n=size;while(n>minSize&&font.widthOfTextAtSize(text,n)>maxWidth)n-=.2;return n;}
@@ -350,11 +417,12 @@ function showResult(title,message,links=[]){
  $('save-result').hidden=false;$('result-title').textContent=title;$('result-message').textContent=message;
  clearSavedResultLinks();const target=$('result-links');
  for(const link of links){if(link.nodeType)target.appendChild(link);else{const a=document.createElement('a');a.href=link.url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=link.label;target.appendChild(a);}}
- clearError();window.scrollTo({top:0,behavior:'smooth'});
+ clearError();updateDraftStatus();window.scrollTo({top:0,behavior:'smooth'});
 }
 async function submitP2H(){
- if(state.active)return;let data,sign;
- try{data=gatherP2H();validateP2H(data);sign=signaturePNG();}catch(e){return alertError(e.message);}
+ if(!canAdvance('p2h')||state.view!=='p2h')return;let data,sign;
+ try{data=gatherP2H();validateP2H(data);requireReview('p2h');}catch(e){return handleFormError('p2h',e);}
+ try{sign=signaturePNG();}catch(e){e.target=()=>sigCanvas;return handleFormError('p2h',e,true);}
  setBusy(true,'Membuat PDF P2H dengan 4 evidence per halaman...');
  try{
   await checkCloudReady(true);
@@ -364,26 +432,27 @@ async function submitP2H(){
   const payload={action:'saveP2H',recordId:state.pId,data,
    photos:Object.fromEntries(Object.entries(state.pPhotos).map(([k,p])=>[k,{dataUrl:p.dataUrl,capturedAt:p.capturedAt,label:p.label}])),
    signature:sign,pdfDataUrl:await bytesToDataURL(bytes,'application/pdf')};
+  await prepareDraftSubmit('p2h');
   const result=await postGAS(payload);
-  await showVerifiedSave(result,state.pId,bytes,'P2H Berhasil Disimpan');state.pSaved=true;
+  await showVerifiedSave(result,state.pId,bytes,'P2H Berhasil Disimpan');state.pSaved=true;await completeDraft('p2h');
  }catch(e){alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}
  finally{setBusy(false);}
 }
 async function submitClean(){
- if(state.active)return;
- try{validateClean();}catch(e){return alertError(e.message);}
+ if(!canAdvance('clean')||state.view!=='clean')return;
+ const data=gatherClean();try{validateClean(data);requireReview('clean');}catch(e){return handleFormError('clean',e);}
  setBusy(true,'Membuat PDF Kebersihan Truck 4 foto...');
  try{
   await checkCloudReady();
   if(!state.cId)state.cId=uid('CLEAN');
-  const data={driver:selectedMasterValue('c-driver'),plate:selectedMasterValue('c-plate'),type:value('c-type'),date:value('c-date')};
   const bytes=await makeCleanPdf(data,state.cId);
   toast('Mengirim 4 foto dan PDF Kebersihan Truck...');
   const payload={action:'saveClean',recordId:state.cId,data,
    photos:Object.fromEntries(Object.entries(state.cPhotos).map(([k,p])=>[k,{dataUrl:p.dataUrl,capturedAt:p.capturedAt,label:p.label}])),
    pdfDataUrl:await bytesToDataURL(bytes,'application/pdf')};
+  await prepareDraftSubmit('clean');
   const result=await postGAS(payload);
-  await showVerifiedSave(result,state.cId,bytes,'Kebersihan Truck Tersimpan');state.cSaved=true;
+  await showVerifiedSave(result,state.cId,bytes,'Kebersihan Truck Tersimpan');state.cSaved=true;await completeDraft('clean');
  }catch(e){alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}
  finally{setBusy(false);}
 }
@@ -606,13 +675,14 @@ async function confirmDeleteFromHistory(){
 function init(){
  initReferenceDropdowns();renderChecklist();renderClean();renderPassForms();$('p-date').value=dateStr();$('p-time').value=timeStr();$('c-date').value=dateStr();
  for(const n of document.querySelectorAll('.nav'))n.onclick=()=>setView(n.dataset.view);
- $('go-review').onclick=()=>{try{reviewP2H();}catch(e){alertError(e.message);}};
- $('back-form').onclick=()=>setStep(1);$('go-sign').onclick=()=>setStep(3);$('back-review').onclick=()=>setStep(2);
- $('clear-sign').onclick=clearSignature;
- $('new-p2h').onclick=()=>{if(state.active)return;if(confirm('Kosongkan form P2H dan seluruh foto yang sudah diambil?'))resetP2H();};
- $('new-clean').onclick=()=>{if(state.active)return;if(confirm('Kosongkan form Kebersihan Truck dan seluruh foto yang sudah diambil?'))resetClean();};
+ $('go-review').onclick=()=>startReview('p2h');
+ $('back-form').onclick=()=>editReviewedForm('p2h');$('go-sign').onclick=goToSign;$('back-review').onclick=()=>{if(!canAdvance('p2h'))return;try{reviewP2H();markDraft('p2h');}catch(e){handleFormError('p2h',e);}};
+ $('go-review-clean').onclick=()=>startReview('clean');$('edit-clean').onclick=()=>editReviewedForm('clean');
+ $('clear-sign').onclick=()=>{clearSignature();markDraft('p2h');};
+ $('new-p2h').onclick=()=>resetDraftConfirmed('p2h');
+ $('new-clean').onclick=()=>resetDraftConfirmed('clean');
  $('submit-p2h').onclick=submitP2H;$('submit-clean').onclick=submitClean;
- $('result-new').onclick=()=>{if(state.view==='p2h')resetP2H();else if(state.view==='pass')resetPass(state.passMode);else resetClean();};
+ $('result-new').onclick=()=>{if(state.active)return;if(state.view==='p2h')resetP2H();else if(state.view==='pass')resetPass(state.passMode);else resetClean();updateDraftLocks();updateDraftStatus();};
  $('history-search').oninput=()=>historyFilterChanged(true);
  for(const id of ['history-date-from','history-date-to','history-form-type'])$(id).onchange=()=>historyFilterChanged();
  $('history-reset').onclick=()=>{if(state.active)return;for(const id of ['history-search','history-date-from','history-date-to','history-form-type'])$(id).value='';historyFilterChanged();};
@@ -634,7 +704,137 @@ function init(){
  $('camera-capture').onclick=()=>{try{captureCamera();}catch(e){alertError(e.message);}};
  window.addEventListener('pagehide',closeCamera);
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.camera)closeCamera();});
+ wireDraftEvents();
  if(!backendReady())toast('Penyimpanan belum terhubung: periksa URL Apps Script pada config.js.');
+}
+
+/* R3.14 - per-form durable draft. No credentials, archive PDFs or history are stored.
+   IndexedDB transactions use a revision check and tombstones to prevent stale tabs
+   overwriting a newer draft or resurrecting one after reset/verified submission. */
+const DRAFT_KEYS=['p2h','clean','LOADING','UNLOADING'];
+const draftSlots=Object.fromEntries(DRAFT_KEYS.map(key=>[key,{rev:0,latest:undefined,worker:null,status:'empty',at:null,pending:false,conflict:false,loaded:false,dirty:false}]));
+let draftDb=null,draftBooting=true,draftStoreError='',draftRestoring=false;
+const draftLabels={p2h:'P2H',clean:'Kebersihan Truck',LOADING:'Loading Pass',UNLOADING:'Unloading Pass'};
+const draftFieldIds=key=>key==='p2h'?['p-person','p-person-other','p-role','p-role-other','p-truck','p-container','p-plate','p-plate-other','p-km','p-date','p-time','p-apar-expiry','p-notes']:key==='clean'?['c-driver','c-driver-other','c-plate','c-plate-other','c-type','c-date']:['checker','plate','plate-other','date','time'].map(x=>passField(key,x));
+const currentDraftKey=()=>state.view==='pass'?state.passMode:state.view==='history'?null:state.view;
+const draftId=key=>key==='p2h'?state.pId:key==='clean'?state.cId:state.passDrafts[key].id;
+const draftIsSaved=key=>key==='p2h'?state.pSaved:key==='clean'?state.cSaved:state.passDrafts[key].saved;
+function openDraftDB(){return new Promise((resolve,reject)=>{
+ let req;try{req=indexedDB.open('fleetcheck-local-drafts:'+(location.pathname.replace(/[^/]*$/,'')||'/'),1);}catch(e){reject(e);return;}
+ req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('forms'))req.result.createObjectStore('forms',{keyPath:'key'});};
+ req.onerror=()=>reject(req.error||new Error('IndexedDB tidak tersedia.'));req.onblocked=()=>reject(new Error('Penyimpanan draft sedang diblokir tab lain.'));
+ req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();if(draftDb===db){draftDb=null;draftStoreError='Penyimpanan berubah. Muat ulang halaman.';updateDraftStatus();}};resolve(db);};
+});}
+function readDrafts(db){return new Promise((resolve,reject)=>{const tx=db.transaction('forms','readonly'),req=tx.objectStore('forms').getAll();tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||req.error||new Error('Draft tidak dapat dibaca.'));});}
+function writeDraft(key,expected,data){return new Promise((resolve,reject)=>{
+ const db=draftDb;if(!db){reject(new Error('Penyimpanan browser tidak tersedia.'));return;}
+ let tx;try{tx=db.transaction('forms','readwrite',{durability:'strict'});}catch(_){try{tx=db.transaction('forms','readwrite');}catch(e){reject(e);return;}}
+ const store=tx.objectStore('forms'),req=store.get(key),rev=expected+1,at=Date.now();let conflict=false;
+ req.onsuccess=()=>{if((req.result?.rev||0)!==expected){conflict=true;tx.abort();return;}store.put({key,rev,at,data});};
+ tx.oncomplete=()=>resolve({rev,at});tx.onabort=()=>{const error=conflict?new Error('Draft berubah di tab lain. Muat ulang halaman untuk melanjutkan.'):tx.error||new Error('Draft gagal disimpan.');if(conflict)error.draftConflict=true;reject(error);};
+ tx.onerror=()=>{}; // onabort is the final outcome, not request success.
+});}
+function snapshotDraft(key){
+ const fields=Object.fromEntries(draftFieldIds(key).map(id=>[id,$(id).value]));
+ const base={schema:1,form:key,fields,id:draftId(key),pending:draftSlots[key].pending};
+ if(key==='p2h')return {...base,step:state.step,checks:Object.fromEntries(ITEMS.map(i=>[i.row,{status:document.querySelector(`input[name="st-${i.row}"]:checked`)?.value||'',note:document.querySelector(`[data-note="${i.row}"]`).value}])),photos:{...state.pPhotos},signature:state.signatureSigned?sigCanvas.toDataURL('image/png'):null};
+ if(key==='clean')return {...base,step:state.cleanStep,photos:{...state.cPhotos}};
+ const d=state.passDrafts[key];return {...base,step:d.step,photos:{...d.photos},conditions:{...d.conditions},notes:{...d.notes}};
+}
+function queueDraft(key,data){
+ const slot=draftSlots[key];if(!slot||draftBooting||draftRestoring)return Promise.resolve(false);
+ slot.dirty=true;
+ if(slot.conflict||!draftDb){slot.status=slot.conflict?'conflict':'error';updateDraftStatus();return Promise.resolve(false);}
+ slot.latest=data;slot.status='saving';updateDraftStatus();
+ if(slot.worker)return slot.worker;
+ slot.worker=(async()=>{
+  try{while(slot.latest!==undefined){const next=slot.latest;slot.latest=undefined;const result=await writeDraft(key,slot.rev,next);slot.rev=result.rev;slot.at=result.at;slot.status=next===null?'empty':'saved';if(slot.latest!==undefined)slot.status='saving';else slot.dirty=false;updateDraftStatus();}return true;}
+  catch(e){slot.latest=undefined;slot.conflict=!!e.draftConflict;slot.status=slot.conflict?'conflict':'error';slot.error=e.name==='QuotaExceededError'?'Kapasitas penyimpanan browser tidak cukup.':e.message;updateDraftLocks();updateDraftStatus();return false;}
+  finally{slot.worker=null;}
+ })();return slot.worker;
+}
+function markDraft(key){if(draftBooting||draftRestoring||!draftSlots[key]||draftIsSaved(key)||draftSlots[key].pending||draftSlots[key].conflict)return;try{void queueDraft(key,snapshotDraft(key));}catch(e){draftSlots[key].status='error';draftSlots[key].error=e.message;updateDraftStatus();}}
+function updateDraftStatus(){
+ const el=$('draft-status');if(!el)return;const key=currentDraftKey();el.hidden=!key||!$('save-result').hidden;if(el.hidden)return;
+ const slot=draftSlots[key];const status=draftBooting?'loading':slot.conflict?'conflict':!draftDb?'error':slot.status;
+ el.dataset.status=status;
+ const messages={loading:['Memulihkan draft...','Mohon tunggu sampai penyimpanan lokal siap.'],empty:['Auto-Save aktif','Draft tersimpan di browser ini saat kamu mulai mengisi.'],saving:['Menyimpan draft...','Jangan refresh sebelum penyimpanan selesai.'],saved:['Draft tersimpan','Perubahan disimpan di perangkat ini.'],restored:['Draft pengisian berhasil dipulihkan','Lanjutkan pengisian dari data sebelumnya.'],error:['Draft belum tersimpan',slot.error||draftStoreError||'Penyimpanan browser tidak tersedia. Jangan tutup atau refresh halaman.'],conflict:['Draft berubah di tab lain','Muat ulang halaman ini sebelum melanjutkan. Data di tab lain tidak ditimpa.']};
+ const [title,detail]=messages[status]||messages.empty;$('draft-title').textContent=title;$('draft-detail').textContent=detail+(slot.at&&['saved','restored'].includes(status)?' Terakhir tersimpan: '+new Date(slot.at).toLocaleString('id-ID')+'.':'');
+ $('draft-pending').hidden=!slot.pending;$('draft-pending').textContent=state.active?'Submit sedang diproses. Draft dan Record ID dipertahankan sampai server mengonfirmasi.':'Submit sebelumnya belum terkonfirmasi. Form dikunci untuk menjaga ID dan isi laporan; coba Simpan lagi dengan data yang sama. Jika ingin reset, cek Riwayat terlebih dahulu.';
+ $('draft-reset').hidden=reviewStep(key)===1;$('draft-reset').disabled=state.active||draftBooting||slot.conflict;
+ $('draft-retry').hidden=status!=='error'||!draftDb||slot.pending;$('draft-retry').disabled=state.active||slot.conflict;
+}
+function updateDraftLocks(){
+ for(const key of DRAFT_KEYS){const slot=draftSlots[key],locked=draftBooting||slot.pending||slot.conflict;
+  const selectors=key==='p2h'?['#p2h-step-1 .fields-grid','#p2h-checklist','#p-notes','.signature-frame','.signature-tools']:key==='clean'?['#clean-view .fields-grid','#clean-photogrid']:[`#pass-panel-${key} .fields-grid`,`#${passPrefix(key)}-photos`];
+  for(const sel of selectors)for(const el of document.querySelectorAll(sel))el.inert=locked;
+  const submit=$(key==='p2h'?'submit-p2h':key==='clean'?'submit-clean':passPrefix(key)+'-submit');if(submit)submit.disabled=state.active||draftBooting||slot.conflict;
+  const reset=$(key==='p2h'?'new-p2h':key==='clean'?'new-clean':passPrefix(key)+'-new');if(reset)reset.disabled=state.active||draftBooting||slot.conflict;
+  const next=$(key==='p2h'?'go-review':key==='clean'?'go-review-clean':passPrefix(key)+'-go-review');if(next)next.disabled=state.active||draftBooting||slot.conflict;
+  const edit=$(key==='p2h'?'back-form':key==='clean'?'edit-clean':passPrefix(key)+'-edit');if(edit)edit.disabled=state.active||draftBooting||slot.pending||slot.conflict;
+ }
+ for(const id of ['p2h-view','clean-view','pass-forms'])$(id).inert=state.active||draftBooting;
+ for(const n of document.querySelectorAll('.nav'))n.disabled=draftBooting;
+ for(const mode of passModes)$('pass-tab-'+mode).disabled=state.active||draftBooting;
+}
+function rememberDraftView(){try{if(state.view!=='history')sessionStorage.setItem('fleetcheck-last-form',JSON.stringify({view:state.view,mode:state.passMode}));}catch(_){} }
+function validDraftImage(s,mime,max){return typeof s==='string'&&s.length<=max&&s.startsWith('data:'+mime+';base64,')&&/^[A-Za-z0-9+/=]+$/.test(s.slice(s.indexOf(',')+1));}
+function restoredPhotos(raw,keys){const out={};for(const key of keys){const p=raw?.[key];if(p&&validDraftImage(p.dataUrl,'image/jpeg',450000)&&typeof p.capturedAt==='string'&&p.capturedAt.length<=100)out[key]={dataUrl:p.dataUrl,capturedAt:p.capturedAt,label:String(p.label||'').slice(0,180)};}return out;}
+async function restoreDraft(key,record){
+ const slot=draftSlots[key];slot.rev=record.rev;slot.at=record.at;const d=record.data;if(d===null)return;
+ if(!d||d.schema!==1||d.form!==key||!d.fields)throw new Error('Format draft tidak dikenali. Reset Form hanya jika kamu yakin ingin menghapus draft ini.');
+ for(const id of draftFieldIds(key))if(typeof d.fields[id]==='string')$(id).value=d.fields[id];
+ for(const id of (key==='p2h'?['p-person','p-role','p-plate']:key==='clean'?['c-driver','c-plate']:[passField(key,'plate')]))syncOtherInput(id);
+ const prefix=key==='p2h'?'P2H':key==='clean'?'CLEAN':key;const id=typeof d.id==='string'&&new RegExp('^'+prefix+'-[0-9]{8}-[A-Z0-9]{1,20}$').test(d.id)?d.id:null;
+ slot.pending=!!(d.pending&&id);
+ if(key==='p2h'){
+  state.pId=id;state.pPhotos=restoredPhotos(d.photos,ITEMS.map(i=>String(i.row)));
+  for(const item of ITEMS){const row=Number(item.row),check=d.checks?.[row],el=document.querySelector(`[data-row="${row}"]`);if(['ok','nok'].includes(check?.status)){el.querySelector(`input[value="${check.status}"]`).checked=true;const nok=check.status==='nok';el.classList.toggle('is-nok',nok);el.querySelector('.check-note').hidden=!nok;if(row===APAR_ROW)$('p-apar-expiry').required=!nok;}if(typeof check?.note==='string')el.querySelector('.check-note').value=check.note.slice(0,72);updatePhotoRow(row);}
+  clearSignature();if(validDraftImage(d.signature,'image/png',3000000)){const img=new Image();img.src=d.signature;await img.decode();sigCtx.drawImage(img,0,0,sigCanvas.width,sigCanvas.height);state.signatureSigned=true;}
+  if([2,3].includes(d.step)||slot.pending){try{reviewP2H();if(d.step===3||slot.pending)setStep(3);}catch(_){delete state.reviewed.p2h;setStep(1);}}else setStep(1);
+ }else if(key==='clean'){state.cId=id;state.cPhotos=restoredPhotos(d.photos,window.FleetPdf.cleanAreas.map(a=>a.key));renderClean();if(d.step===2||slot.pending){try{reviewOther(key);}catch(_){delete state.reviewed[key];setFormStep(key,1);}}}
+ else{const draft=state.passDrafts[key];draft.id=id;draft.photos=restoredPhotos(d.photos,[...window.FleetPdf.passAreas[key].filter(a=>a.key!=='inside').map(a=>a.key),...window.FleetPdf.passChecks.map(c=>'detail_'+c.key)]);for(const c of window.FleetPdf.passChecks){if(['ya','tidak'].includes(d.conditions?.[c.key]))draft.conditions[c.key]=d.conditions[c.key];if(draft.conditions[c.key]==='ya'&&typeof d.notes?.[c.key]==='string')draft.notes[c.key]=d.notes[c.key].slice(0,150);}renderPassPhotos(key);if(d.step===2||slot.pending){try{reviewOther(key);}catch(_){delete state.reviewed[key];setFormStep(key,1);}}}
+ slot.status='restored';
+}
+async function initializeDrafts(){
+ draftRestoring=true;updateDraftLocks();updateDraftStatus();let timer;
+ try{const db=await Promise.race([openDraftDB(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Penyimpanan draft tidak merespons.')),6000);})]);clearTimeout(timer);draftDb=db;
+  const records=await readDrafts(db);for(const key of DRAFT_KEYS){const rec=records.find(r=>r.key===key);if(rec)try{await restoreDraft(key,rec);}catch(e){draftSlots[key].status='error';draftSlots[key].error=e.message;}draftSlots[key].loaded=true;}
+ }catch(e){draftDb?.close();draftDb=null;draftStoreError=e.message+' Data hanya ada dalam sesi ini.';}finally{clearTimeout(timer);draftRestoring=false;draftBooting=false;updateDraftLocks();}
+ try{const last=JSON.parse(sessionStorage.getItem('fleetcheck-last-form')||'null');if(last&&['p2h','clean','pass'].includes(last.view)){if(passModes.includes(last.mode))switchPassMode(last.mode);setView(last.view);}}catch(_){}
+ updateDraftLocks();updateDraftStatus();
+}
+async function prepareDraftSubmit(key){
+ const slot=draftSlots[key];if(draftBooting||slot.conflict)throw new Error('Draft belum siap atau telah berubah di tab lain.');
+ const old=slot.pending;slot.pending=true;updateDraftLocks();updateDraftStatus();
+ const ok=await queueDraft(key,snapshotDraft(key));
+ // If the browser never provided durable storage, preserve existing submit capability,
+ // but explicitly warn that a reload can lose the draft and retry ID.
+ if(!ok&&draftDb){slot.pending=old;updateDraftLocks();updateDraftStatus();throw new Error('Draft belum tersimpan aman. Jangan refresh; coba lagi setelah penyimpanan lokal tersedia.');}
+ if(!ok&&!draftDb)toast('Penyimpanan draft tidak tersedia. Jangan refresh saat submit.');
+}
+async function completeDraft(key){
+ const slot=draftSlots[key];slot.pending=false;const ok=await queueDraft(key,null);if(!draftDb)slot.dirty=false;updateDraftLocks();updateDraftStatus();
+ if(!ok&&draftDb)$('result-message').textContent+=' Peringatan: draft lokal belum berhasil dihapus. Jika muncul lagi setelah refresh, cek Riwayat terlebih dahulu; ID yang sama mencegah duplikasi.';
+}
+async function resetDraftConfirmed(key){
+ if(state.active||draftBooting||draftSlots[key].conflict)return;
+ const slot=draftSlots[key];const extra=slot.pending?' Submit sebelumnya mungkin sudah masuk ke Riwayat. Pastikan dahulu sebelum membuat laporan baru.':'';
+ if(!confirm('Reset Form '+draftLabels[key]+'? Seluruh jawaban, foto, keterangan dan tanda tangan pada form ini akan dihapus. Draft lain tidak terpengaruh.'+extra))return;
+ setBusy(true,'Menghapus draft lokal...');let ok=false;try{ok=await queueDraft(key,null);}finally{setBusy(false);}
+ if(!ok&&draftDb){alertError('Draft tidak berhasil dihapus. Jangan lanjutkan sebelum masalah penyimpanan lokal selesai.');return;}
+ slot.pending=false;slot.dirty=false;slot.status=ok?'empty':'error';if(key==='p2h')resetP2H();else if(key==='clean')resetClean();else resetPass(key);updateDraftLocks();updateDraftStatus();if(!ok)toast('Form sesi ini di-reset; penyimpanan browser tidak tersedia.');
+}
+function wireDraftEvents(){
+ for(const key of DRAFT_KEYS){const root=$(key==='p2h'?'p2h-view':key==='clean'?'clean-view':'pass-panel-'+key);
+  for(const event of ['input','change'])root.addEventListener(event,e=>{if(e.target.matches('input,select,textarea')){if(!draftBooting&&!draftRestoring&&!draftSlots[key].pending){delete state.reviewed[key];clearValidation();if(reviewStep(key)!==1){if(key==='p2h')clearSignature();setFormStep(key,1);}}markDraft(key);}});
+  root.addEventListener('focusout',e=>{if(e.target.id?.endsWith('-plate-other'))markDraft(key);});
+ }
+ $('draft-reset').onclick=()=>{const key=currentDraftKey();if(key)void resetDraftConfirmed(key);};$('draft-retry').onclick=()=>{const key=currentDraftKey();if(key)markDraft(key);};
+ window.addEventListener('beforeunload',e=>{if(DRAFT_KEYS.some(key=>draftSlots[key].dirty&&!draftSlots[key].conflict&&!draftIsSaved(key))||state.signing){e.preventDefault();e.returnValue='';}});
+ window.addEventListener('pagehide',()=>{if(state.signing&&state.signatureSigned)markDraft('p2h');});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.signing&&state.signatureSigned)markDraft('p2h');});
+ void initializeDrafts();
 }
 
 init();

@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
   <meta name="description" content="FleetCheck: inspeksi kendaraan, kebersihan truck, loading/unloading pass, dokumentasi kamera langsung, dan arsip PDF.">
-  <meta name="fleetcheck-build" content="R3.13">
+  <meta name="fleetcheck-build" content="R3.15">
   <title>FleetCheck • Vehicle Inspection &amp; Control System</title>
-  <link rel="stylesheet" href="styles.css?v=3.13">
+  <link rel="stylesheet" href="styles.css?v=3.15">
   <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <script defer src="config.js?v=3.4"></script>
   <script defer src="master-map.js?v=3.4"></script>
   <script defer src="master-options.js"></script>
   <script defer src="pdf-reports.js?v=3.11"></script>
   <script defer src="history-zip.js?v=3.6"></script>
-  <script defer src="app.js?v=3.13"></script>
+  <script defer src="app.js?v=3.15"></script>
 </head>
 <body>
   <header class="topbar">
@@ -41,6 +41,10 @@
           <span class="tag">Kamera Langsung</span>
         </div>
         <div id="global-alert" class="alert" hidden role="alert"></div>
+        <div id="draft-status" class="draft-status" data-status="loading" hidden>
+          <div class="draft-copy" role="status" aria-live="polite"><b id="draft-title">Memulihkan draft...</b><small id="draft-detail"></small><small id="draft-pending" class="draft-pending" hidden></small></div>
+          <div class="draft-actions"><button class="btn btn-ghost btn-small" id="draft-retry" type="button" hidden>Coba Simpan Draft</button><button class="btn btn-ghost btn-small" id="draft-reset" type="button" hidden>Reset Form</button></div>
+        </div>
         <div id="p2h-view">
           <div class="stepper" aria-label="Tahapan P2H"><span class="current" data-step="1"><i>1</i> Form & Foto</span><span data-step="2"><i>2</i> Review</span><span data-step="3"><i>3</i> Tanda Tangan</span></div>
           <div id="p2h-step-1">
@@ -78,7 +82,7 @@
             <div id="p2h-checklist"></div>
             <div class="section-title"><div><span>03</span><b>Catatan Tambahan</b></div></div>
             <textarea id="p-notes" rows="3" maxlength="300" placeholder="Catatan / keluhan tambahan (opsional)"></textarea>
-            <div class="actions"><button type="button" class="btn btn-ghost" id="new-p2h">Form Baru</button><button type="button" class="btn btn-primary" id="go-review">Next: Review →</button></div>
+            <div class="actions"><button type="button" class="btn btn-ghost" id="new-p2h">Reset Form</button><button type="button" class="btn btn-primary" id="go-review">Next: Review →</button></div>
           </div>
           <div id="p2h-step-2" hidden>
             <div class="section-title"><div><span>02</span><b>Review Hasil Pemeriksaan</b></div></div>
@@ -96,7 +100,8 @@
           </div>
         </div>
         <div id="clean-view" hidden>
-          <div class="section-title"><div><span>01</span><b>Identitas & Jenis Pembersihan</b></div></div>
+          <div class="stepper" aria-label="Tahapan Kebersihan Truck"><span class="current" data-step="1"><i>1</i> Form &amp; Foto</span><span data-step="2"><i>2</i> Review</span></div>
+          <div id="clean-step-1"><div class="section-title"><div><span>01</span><b>Identitas & Jenis Pembersihan</b></div></div>
           <div class="fields-grid">
             <div class="select-other-field">
               <label for="c-driver">Nama Driver *</label>
@@ -116,9 +121,10 @@
             <label>Tanggal Kegiatan *<input id="c-date" type="date"></label>
           </div>
           <div class="section-title"><div><span>02</span><b>Foto Bukti Kebersihan</b></div><small>4 foto kamera langsung wajib</small></div>
-          <div class="notice"><span>📷</span><div><b>Urutan dokumentasi</b><p>Ambil foto <strong>Sterico Trap SEBELUM</strong> sebelum memulai pembersihan, lalu foto hasil dalam/luar kontainer, dan terakhir <strong>Sterico Trap SESUDAH</strong>. Seluruh foto berasal dari kamera langsung.</p></div></div>
+          <div class="notice"><span>📷</span><div><b>Urutan dokumentasi</b><p>Ambil foto <strong>Sterico Trap SEBELUM</strong> sebelum memulai pembersihan, lalu foto hasil dalam kontainer, <strong>Sterico Trap SESUDAH</strong>, dan terakhir luar pintu kontainer. Seluruh foto berasal dari kamera langsung.</p></div></div>
           <div class="photo-grid" id="clean-photogrid"></div>
-          <div class="actions"><button type="button" class="btn btn-ghost" id="new-clean">Form Baru</button><button type="button" class="btn btn-primary" id="submit-clean">Generate PDF & Simpan →</button></div>
+          <div class="actions"><button type="button" class="btn btn-ghost" id="new-clean">Reset Form</button><button type="button" class="btn btn-primary" id="go-review-clean">Next: Review →</button></div></div>
+          <div id="clean-step-2" hidden><div class="section-title"><div><span>✓</span><b>Review Hasil Pembersihan</b></div></div><div class="notice"><span>✓</span><div><b>Seluruh pengisian wajib telah lengkap.</b><p>Periksa identitas, jenis pembersihan, tanggal dan seluruh foto sebelum menyimpan.</p></div></div><div id="review-clean"></div><div class="actions"><button type="button" class="btn btn-ghost" id="edit-clean">← Edit Form</button><button type="button" class="btn btn-primary" id="submit-clean">Generate PDF &amp; Simpan</button></div></div>
         </div>
         <div id="pass-view" hidden>
           <div class="pass-tabs"><div><span class="eyebrow">WORKSPACE TERPADU</span><b>Unloading/Loading Pass</b></div><div class="pass-tab-buttons" role="tablist" aria-label="Jenis kegiatan"><button type="button" id="pass-tab-UNLOADING" class="btn btn-primary" role="tab" aria-selected="true" aria-controls="pass-panel-UNLOADING">Unloading</button><button type="button" id="pass-tab-LOADING" class="btn btn-ghost" role="tab" aria-selected="false" aria-controls="pass-panel-LOADING">Loading</button></div></div>
