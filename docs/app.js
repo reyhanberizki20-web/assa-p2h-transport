@@ -1,9 +1,9 @@
 'use strict';
-/* FleetCheck R3.15. PDF file sharing, JSON transport with HTML form fallback, verified cloud save. */
+/* FleetCheck R4.0. PDF file sharing, JSON transport with HTML form fallback, verified cloud save. */
 const $ = (id) => document.getElementById(id);
 const ITEMS = window.MASTER_P2H.items;
 const P2H_SCHEMA = 'P2H-27-V1';
-const MASTER = window.FLEETCHECK_MASTER;
+let MASTER;
 const OTHER = '__other__';
 const APAR_ROW = 20; // Item 09 in the original Master P2H.
 /* Keep dropdown master values separate from optional, manually typed values. */
@@ -22,33 +22,13 @@ function syncOtherInput(id) {
  $(id).setAttribute('aria-expanded',String(isOther));
 }
 function initReferenceDropdowns() {
- if(!MASTER || !Array.isArray(MASTER.personRoles) || !Array.isArray(MASTER.roles) || !Array.isArray(MASTER.plates))
-   throw new Error('Master dropdown belum dimuat. Pastikan master-options.js tersedia.');
- const groups = {
-  'p-person': MASTER.personRoles.map(p=>p.name),
-  'c-driver': MASTER.personRoles.map(p=>p.name),
-  'p-role': MASTER.roles,
-  'c-plate': MASTER.plates,
-  'p-plate': MASTER.plates
- };
- for(const [id, entries] of Object.entries(groups)) {
-  const select=$(id);
-  // Preserve the placeholder, then render choices from the local master.
-  select.replaceChildren(new Option(select.options[0]?.textContent||'-- Pilih --',''));
-  for(const name of entries)select.add(new Option(name,name));
-  select.add(new Option('Others - Isi manual',OTHER));
-  select.value='';
-  select.addEventListener('change',()=>syncOtherInput(id));
-  syncOtherInput(id);
+ MASTER=readMasterCache();
+ for(const id of ['p-person','c-driver','p-role','c-plate','p-plate']){
+  replaceMasterOptions(id,masterFields()[id],false);$(id).addEventListener('change',()=>syncOtherInput(id));
  }
- $('p-person').addEventListener('change',()=>{
-  const chosen=MASTER.personRoles.find(p=>p.name===selectedMasterValue('p-person'));
-  $('p-role').value=chosen?.role||'';
-  syncOtherInput('p-role');
- });
- for(const id of ['c-plate-other','p-plate-other'])$(id).addEventListener('blur',()=>{
-  $(id).value=$(id).value.toUpperCase().replace(/\s+/g,' ').trim();
- });
+ replaceMasterOptions('c-type',MASTER.cleaningTypes,false);
+ $('p-person').addEventListener('change',()=>{const chosen=MASTER.personRoles.find(p=>p.name===selectedMasterValue('p-person'));$('p-role').value=chosen?.role||'';syncOtherInput('p-role');});
+ for(const id of ['c-plate-other','p-plate-other'])$(id).addEventListener('blur',()=>{$(id).value=$(id).value.toUpperCase().replace(/\s+/g,' ').trim();});
 }
 
 const state = {
@@ -64,19 +44,19 @@ function clearError(){$('global-alert').hidden=true;}
 function dateStr(d = new Date()){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function timeStr(d = new Date()){return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}
 function uid(prefix){const d=new Date();const token=(globalThis.crypto?.randomUUID?.() || String(Math.random()).slice(2)).replace(/-/g,'').slice(0,10).toUpperCase();return `${prefix}-${dateStr(d).replace(/-/g,'')}-${token}`;}
-function setBusy(busy,label){state.active=busy;for(const id of ['submit-p2h','submit-clean','history-refresh','pass-loading-submit','pass-unloading-submit','pass-tab-LOADING','pass-tab-UNLOADING'])$(id).disabled=busy;$('pass-forms').inert=busy;validateDeleteDialog();updateHistoryControls();if(busy)toast(label||'Memproses...');updateDraftLocks();updateDraftStatus();}
+function setBusy(busy,label){state.active=busy;for(const id of ['submit-p2h','submit-clean','history-refresh','pass-loading-submit','pass-unloading-submit','pass-tab-LOADING','pass-tab-UNLOADING'])$(id).disabled=busy;$('pass-forms').inert=busy;validateDeleteDialog();updateHistoryControls();if(busy)toast(label||'Memproses...');updateDraftLocks();updateDraftStatus();if(!busy&&masterDeferred){updateMasterDropdowns();masterDeferred=false;}if(!busy&&masterNeedsReload){masterNeedsReload=false;void refreshMasters();} }
 function setView(which){
- if(state.active)return;closeCamera();state.view=which;clearError();
+ if(state.active||masterUIBusy)return;if(state.view==='master'&&which!=='master')lockMaster();closeCamera();state.view=which;clearError();
  if(which==='p2h'&&state.pSaved)resetP2H();
  if(which==='clean'&&state.cSaved)resetClean();
  if(which==='pass'&&state.passDrafts[state.passMode].saved)resetPass(state.passMode);
  if(which!=='history'){clearTimeout(state.searchTimer);clearHistoryDownload();clearHistorySelection();}
  clearSavedResultLinks();$('save-result').hidden=true;$('p2h-view').hidden=which!=='p2h';
- $('clean-view').hidden=which!=='clean';$('history-view').hidden=which!=='history';$('pass-view').hidden=which!=='pass';
+ $('clean-view').hidden=which!=='clean';$('history-view').hidden=which!=='history';$('pass-view').hidden=which!=='pass';$('master-view').hidden=which!=='master';$('master-sync-bar').hidden=which==='history'||which==='master';$('content-camera-tag').hidden=which==='master';
  for(const b of document.querySelectorAll('.nav'))b.classList.toggle('active',b.dataset.view===which);
- const cfg={p2h:['Pemeriksaan P2H','FORM INSPEKSI','Pemeriksaan kelayakan & perlengkapan container dan truck vendor.'],clean:['Kebersihan Truck','FORM KEBERSIHAN','Empat evidence kamera langsung termasuk Sterico Trap sebelum dan sesudah.'],pass:['Unloading/Loading Pass','FORM PEMERIKSAAN','Dokumentasi kondisi kendaraan sebelum dan sesudah aktivitas loading atau unloading.'],history:['Riwayat Form','ARSIP DIGITAL','Cari, lihat, unduh atau bagikan PDF; hapus dengan double verification.']}[which];
+ const cfg={p2h:['Pemeriksaan P2H','FORM INSPEKSI','Pemeriksaan kelayakan & perlengkapan container dan truck vendor.'],clean:['Kebersihan Truck','FORM KEBERSIHAN','Empat evidence kamera langsung termasuk Sterico Trap sebelum dan sesudah.'],pass:['Unloading/Loading Pass','FORM PEMERIKSAAN','Dokumentasi kondisi kendaraan sebelum dan sesudah aktivitas loading atau unloading.'],history:['Riwayat Form','ARSIP DIGITAL','Cari, lihat, unduh atau bagikan PDF; hapus dengan double verification.'],master:['Master Data','ADMINISTRATOR','Kelola pilihan dropdown tanpa mengubah coding.']}[which];
  $('page-title').textContent=cfg[0];$('page-eyebrow').textContent=cfg[1];$('page-subtitle').textContent=cfg[2];
- if(which==='history')loadHistory(1,true);rememberDraftView();updateDraftLocks();updateDraftStatus();window.scrollTo({top:0,behavior:'smooth'});
+ if(which==='history')loadHistory(1,true);else if(which!=='master'&&!draftBooting)void refreshMasters();rememberDraftView();updateDraftLocks();updateDraftStatus();window.scrollTo({top:0,behavior:'smooth'});
 }
 function setStep(n){state.step=n;for(let i=1;i<=3;i++){$(`p2h-step-${i}`).hidden=i!==n;}for(const s of $('p2h-view').querySelectorAll('.stepper [data-step]')){const sn=Number(s.dataset.step);s.classList.toggle('current',sn===n);s.classList.toggle('done',sn<n);}if(n===3)$('sign-name').textContent=selectedMasterValue('p-person')+' • '+selectedMasterValue('p-role');clearError();updateDraftLocks();updateDraftStatus();if(!draftRestoring)window.scrollTo({top:0,behavior:'smooth'});}
 function renderChecklist(){const frag=[];let prev='';for(let idx=0;idx<ITEMS.length;idx++){const item=ITEMS[idx];if(item.section!==prev){prev=item.section;frag.push(`<div class="check-section">${safe(item.section)}</div>`);}const req=item.point?`<span class="check-tag">Titik ${item.point} • Foto Wajib</span>`:'';frag.push(`<div class="check-row" data-row="${item.row}"><div class="check-row-top"><span class="check-num">${String(idx+1).padStart(2,'0')}</span><div class="check-name">${safe(item.row===APAR_ROW?'Alat Pemadam Api (APAR)':item.label)}</div>${req}</div>${item.row===APAR_ROW?`<div class="apar-date-field fields-grid"><label for="p-apar-expiry">Expired Date (APAR)<input id="p-apar-expiry" type="date" aria-describedby="apar-date-help"><small id="apar-date-help">Wajib jika OK. Jika NOK dan tanggal tidak diketahui, isi keterangan.</small></label></div>`:''}<div class="check-controls" role="group" aria-label="Status ${safe(item.label)}"><label class="radio-label"><input type="radio" name="st-${item.row}" value="ok">OK</label><label class="radio-label nok"><input type="radio" name="st-${item.row}" value="nok">NOK</label></div><input class="check-note" data-note="${item.row}" maxlength="72" placeholder="Keterangan NOK wajib diisi" hidden><div class="photo-row"><button type="button" class="btn-photo" data-photo="${item.row}">📷 Ambil Foto</button><span class="photo-status" data-photo-status="${item.row}">${item.point?'Foto wajib': 'Wajib jika NOK / opsional jika OK'}</span><img class="photo-thumb" data-thumb="${item.row}" hidden alt="Pratinjau foto evidence"></div></div>`);} $('p2h-checklist').innerHTML=frag.join('');
@@ -92,7 +72,7 @@ function renderClean(){
  }).join('');
  for(const btn of document.querySelectorAll('[data-clean-photo]'))btn.onclick=()=>openCamera('clean',btn.dataset.cleanPhoto,btn.closest('.photo-card').querySelector('b').textContent);
 }
-function gatherP2H(){const d={checklist_version:P2H_SCHEMA,person_name:selectedMasterValue('p-person'),role:selectedMasterValue('p-role'),truck:value('p-truck'),container:value('p-container'),plate:selectedMasterValue('p-plate'),apar_expiry_date:value('p-apar-expiry'),kilometer:value('p-km'),inspection_date:value('p-date'),inspection_time:value('p-time'),additional_notes:value('p-notes'),checks:{}};for(const item of ITEMS){const status=document.querySelector(`input[name="st-${item.row}"]:checked`)?.value||'';d.checks[item.row]={number:item.number,label:item.label,status,note:document.querySelector(`[data-note="${item.row}"]`).value.trim()};}d.checks[APAR_ROW].expiry_date=d.apar_expiry_date;return d;}
+function gatherP2H(){const d={checklist_version:P2H_SCHEMA,person_name:selectedMasterValue('p-person'),role:selectedMasterValue('p-role'),truck:value('p-truck'),container:value('p-container'),plate:selectedMasterValue('p-plate'),apar_expiry_date:value('p-apar-expiry'),kilometer:value('p-km'),inspection_date:value('p-date'),inspection_time:value('p-time'),additional_notes:value('p-notes'),checks:{}};for(const item of ITEMS){const status=document.querySelector(`input[name="st-${item.row}"]:checked`)?.value||'';d.checks[item.row]={number:item.number,label:item.label,status,note:document.querySelector(`[data-note="${item.row}"]`).value.trim()};}d.checks[APAR_ROW].expiry_date=d.apar_expiry_date;d.master_selection=formMasterSelection({person_name:'p-person',role:'p-role',plate:'p-plate'});return d;}
 function validCalendarDate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;}
 function validTime(s){return /^([01]\d|2[0-3]):[0-5]\d$/.test(s);}
 function validationError(message,target){const e=new Error(message);e.target=target;throw e;}
@@ -102,7 +82,7 @@ function checkDate(v,label,id){if(!validCalendarDate(v)||Number(v.slice(0,4))<10
 function checkTime(v,label,id){if(!validTime(v))validationError(label+' wajib diisi dengan jam yang valid.',()=>$(id));}
 function checkPhoto(photo,label,target){if(!photo||!validDraftImage(photo.dataUrl,'image/jpeg',450000)||!String(photo.capturedAt||'').trim()||String(photo.capturedAt).length>80)validationError('Foto evidence wajib / tidak valid: '+label+'. Ambil foto melalui kamera langsung.',target);}
 function validateP2H(d){
- requiredMaster('p-person',d.person_name,'Nama pembuat',80);requiredMaster('p-role',d.role,'Peran pembuat',30);
+ requiredMaster('p-person',d.person_name,'Nama pembuat',80);ensureMasterChoice('p-person',d.person_name,'p2h');ensureMasterChoice('p-role',d.role,'p2h');ensureMasterChoice('p-plate',d.plate,'p2h');requiredMaster('p-role',d.role,'Peran pembuat',30);
  requiredField(d.truck,'Truck','p-truck',50);requiredField(d.container,'Container','p-container',50);requiredMaster('p-plate',d.plate,'Nomor polisi',24);requiredField(d.kilometer,'Kilometer','p-km',24);
  checkDate(d.inspection_date,'Tanggal pemeriksaan','p-date');checkTime(d.inspection_time,'Jam pemeriksaan','p-time');
  if(d.additional_notes.length>300)validationError('Catatan tambahan maksimal 300 karakter.',()=> $('p-notes'));
@@ -114,10 +94,10 @@ function validateP2H(d){
   if(item.point||check.status==='nok'||state.pPhotos[row])checkPhoto(state.pPhotos[row],label,()=>document.querySelector(`[data-photo="${row}"]`));
  }return true;
 }
-function gatherClean(){return {driver:selectedMasterValue('c-driver'),plate:selectedMasterValue('c-plate'),type:value('c-type'),date:value('c-date')};}
+function gatherClean(){return {driver:selectedMasterValue('c-driver'),plate:selectedMasterValue('c-plate'),type:value('c-type'),date:value('c-date'),master_selection:formMasterSelection({driver:'c-driver',plate:'c-plate',type:'c-type'})};}
 function validateClean(d=gatherClean()){
  requiredMaster('c-driver',d.driver,'Nama driver',80);requiredMaster('c-plate',d.plate,'Nomor polisi',24);
- if(!['Harian (Sapu + Fakum)','Mingguan (Lap Basah + Fakum)'].includes(d.type))validationError('Pilih jenis pembersihan yang valid.',()=> $('c-type'));
+ requiredField(d.type,'Jenis pembersihan','c-type',100);ensureMasterChoice('c-driver',d.driver,'clean');ensureMasterChoice('c-plate',d.plate,'clean');ensureMasterChoice('c-type',d.type,'clean');
  checkDate(d.date,'Tanggal kegiatan','c-date');
  for(const a of window.FleetPdf.cleanAreas)checkPhoto(state.cPhotos[a.key],a.label,()=>document.querySelector(`[data-clean-photo="${a.key}"]`));return true;
 }
@@ -241,11 +221,11 @@ function resetPass(mode){
 }
 function gatherPass(mode){
  const id=passPrefix(mode),draft=state.passDrafts[mode];
- return {pass_schema:window.FleetPdf.passSchema,type:mode,checker:value(id+'-checker'),plate:selectedMasterValue(id+'-plate'),date:value(id+'-date'),time:value(id+'-time'),conditions:{...draft.conditions},...Object.fromEntries(window.FleetPdf.passChecks.map(c=>[c.key+'_note',draft.conditions[c.key]==='ya'?(draft.notes[c.key]||'').trim():'']))};
+ return {pass_schema:window.FleetPdf.passSchema,type:mode,checker:value(id+'-checker'),plate:selectedMasterValue(id+'-plate'),master_selection:formMasterSelection({plate:id+'-plate'}),date:value(id+'-date'),time:value(id+'-time'),conditions:{...draft.conditions},...Object.fromEntries(window.FleetPdf.passChecks.map(c=>[c.key+'_note',draft.conditions[c.key]==='ya'?(draft.notes[c.key]||'').trim():'']))};
 }
 function validatePass(mode,data){
  const id=passPrefix(mode),draft=state.passDrafts[mode],root=$('pass-panel-'+mode);
- requiredField(data.checker,'Nama checker',id+'-checker',80);requiredMaster(id+'-plate',data.plate,'Nomor polisi kendaraan',24);checkDate(data.date,'Tanggal kegiatan',id+'-date');checkTime(data.time,'Jam kegiatan',id+'-time');
+ requiredField(data.checker,'Nama checker',id+'-checker',80);ensureMasterChoice(id+'-plate',data.plate,mode);requiredMaster(id+'-plate',data.plate,'Nomor polisi kendaraan',24);checkDate(data.date,'Tanggal kegiatan',id+'-date');checkTime(data.time,'Jam kegiatan',id+'-time');
  // Walk the form in visual order, including conditional checks at the inside step.
  for(const a of window.FleetPdf.passAreas[mode]){
   if(a.key!=='inside'){checkPhoto(draft.photos[a.key],a.label,()=>root.querySelector(`[data-pass-photo="${a.key}"]`));continue;}
@@ -265,7 +245,7 @@ async function submitPass(mode){
   await prepareDraftSubmit(mode);
   const result=await postGAS({action:'savePass',recordId:draft.id,data,photos,pdfDataUrl:await bytesToDataURL(bytes,'application/pdf')});
   await showVerifiedSave(result,draft.id,bytes,mode+' PASS Tersimpan');draft.saved=true;await completeDraft(mode);
- }catch(e){alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}finally{setBusy(false);}
+ }catch(e){await recoverMasterRejected(mode,e);alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}finally{setBusy(false);}
 }
 
 async function openCamera(kind,key,label,mode){
@@ -335,10 +315,12 @@ function checkReply(data,txId){
   const actual=typeof data.apiVersion==='string'&&/^[A-Za-z0-9._-]{1,40}$/.test(data.apiVersion)?data.apiVersion:'tidak dilaporkan';
   throw new Error(`Versi API backend: ${actual}; diperlukan ${API_VERSION}. Admin: buka URL /exec yang sama dengan config.js, cek versi, lalu update Code.gs dan Deploy > Manage deployments > Edit > New version. Jangan reset form.`);
  }
- if(!data.ok)throw new Error(data.error||'Permintaan gagal.');
+ if(!data.ok){const err=new Error(data.error||'Permintaan gagal.');err.code=data.errorCode;throw err;}
  return data;
 }
-async function postGAS(payload){
+let gasQueue=Promise.resolve();
+function postGAS(payload){const request=gasQueue.then(()=>postGASUnqueued(payload));gasQueue=request.catch(()=>{});return request;}
+async function postGASUnqueued(payload){
  const backendUrl=getBackendUrl();
  if(!backendUrl)throw new Error('URL Google Apps Script /exec belum benar di config.js. Admin: salin Web app URL dari Deploy > Manage deployments, lalu perbarui docs/config.js di GitHub.');
  const txId=uid('TX'),request={...payload,txId,origin:location.origin,clientApiVersion:API_VERSION},body=JSON.stringify(request);
@@ -365,6 +347,7 @@ function postGASFrame(request,body,txId,backendUrl){return new Promise((resolve,
 async function checkCloudReady(requireP2H=false){
  const health=await postGAS({action:'health'});
  if(requireP2H && (health.p2hChecklistVersion!==P2H_SCHEMA || window.MASTER_P2H.schemaVersion!==P2H_SCHEMA || ITEMS.length!==27))throw new Error('Checklist P2H 27 item belum sinkron. Admin: update Code.gs ke Build R3.6 atau R3.5 dan deploy New version, lalu pastikan GitHub memuat master-map.js terbaru.');
+ if(health.masterSchemaVersion!==MASTER_SCHEMA)throw new Error('Backend belum R4.0. Jalankan setupStorage() dan deploy Code.gs versi R4.0.');
  if(!health.storageReady)throw new Error('Storage belum siap. Admin: jalankan setupStorage dan verifyStorage di Apps Script.');
  if(!health.publicSubmit)throw new Error('Admin belum mengaktifkan PUBLIC_SUBMIT=true di Script Properties.');
  if(!health.publicHistory)throw new Error('Admin belum mengaktifkan PUBLIC_HISTORY=true; PDF tidak dapat diunduh kembali.');
@@ -435,7 +418,7 @@ async function submitP2H(){
   await prepareDraftSubmit('p2h');
   const result=await postGAS(payload);
   await showVerifiedSave(result,state.pId,bytes,'P2H Berhasil Disimpan');state.pSaved=true;await completeDraft('p2h');
- }catch(e){alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}
+ }catch(e){await recoverMasterRejected('p2h',e);alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}
  finally{setBusy(false);}
 }
 async function submitClean(){
@@ -453,7 +436,7 @@ async function submitClean(){
   await prepareDraftSubmit('clean');
   const result=await postGAS(payload);
   await showVerifiedSave(result,state.cId,bytes,'Kebersihan Truck Tersimpan');state.cSaved=true;await completeDraft('clean');
- }catch(e){alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}
+ }catch(e){await recoverMasterRejected('clean',e);alertError('Gagal menyimpan: '+e.message+' — Jawaban dan foto belum di-reset.');}
  finally{setBusy(false);}
 }
 function historyFilters(){return {search:value('history-search'),dateFrom:value('history-date-from'),dateTo:value('history-date-to'),formType:value('history-form-type')};}
@@ -704,7 +687,7 @@ function init(){
  $('camera-capture').onclick=()=>{try{captureCamera();}catch(e){alertError(e.message);}};
  window.addEventListener('pagehide',closeCamera);
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.camera)closeCamera();});
- wireDraftEvents();
+ wireMasterUI();wireDraftEvents();
  if(!backendReady())toast('Penyimpanan belum terhubung: periksa URL Apps Script pada config.js.');
 }
 
@@ -716,7 +699,7 @@ const draftSlots=Object.fromEntries(DRAFT_KEYS.map(key=>[key,{rev:0,latest:undef
 let draftDb=null,draftBooting=true,draftStoreError='',draftRestoring=false;
 const draftLabels={p2h:'P2H',clean:'Kebersihan Truck',LOADING:'Loading Pass',UNLOADING:'Unloading Pass'};
 const draftFieldIds=key=>key==='p2h'?['p-person','p-person-other','p-role','p-role-other','p-truck','p-container','p-plate','p-plate-other','p-km','p-date','p-time','p-apar-expiry','p-notes']:key==='clean'?['c-driver','c-driver-other','c-plate','c-plate-other','c-type','c-date']:['checker','plate','plate-other','date','time'].map(x=>passField(key,x));
-const currentDraftKey=()=>state.view==='pass'?state.passMode:state.view==='history'?null:state.view;
+const currentDraftKey=()=>state.view==='pass'?state.passMode:['history','master'].includes(state.view)?null:state.view;
 const draftId=key=>key==='p2h'?state.pId:key==='clean'?state.cId:state.passDrafts[key].id;
 const draftIsSaved=key=>key==='p2h'?state.pSaved:key==='clean'?state.cSaved:state.passDrafts[key].saved;
 function openDraftDB(){return new Promise((resolve,reject)=>{
@@ -777,13 +760,13 @@ function updateDraftLocks(){
  for(const n of document.querySelectorAll('.nav'))n.disabled=draftBooting;
  for(const mode of passModes)$('pass-tab-'+mode).disabled=state.active||draftBooting;
 }
-function rememberDraftView(){try{if(state.view!=='history')sessionStorage.setItem('fleetcheck-last-form',JSON.stringify({view:state.view,mode:state.passMode}));}catch(_){} }
+function rememberDraftView(){try{if(['p2h','clean','pass'].includes(state.view))sessionStorage.setItem('fleetcheck-last-form',JSON.stringify({view:state.view,mode:state.passMode}));}catch(_){} }
 function validDraftImage(s,mime,max){return typeof s==='string'&&s.length<=max&&s.startsWith('data:'+mime+';base64,')&&/^[A-Za-z0-9+/=]+$/.test(s.slice(s.indexOf(',')+1));}
 function restoredPhotos(raw,keys){const out={};for(const key of keys){const p=raw?.[key];if(p&&validDraftImage(p.dataUrl,'image/jpeg',450000)&&typeof p.capturedAt==='string'&&p.capturedAt.length<=100)out[key]={dataUrl:p.dataUrl,capturedAt:p.capturedAt,label:String(p.label||'').slice(0,180)};}return out;}
 async function restoreDraft(key,record){
  const slot=draftSlots[key];slot.rev=record.rev;slot.at=record.at;const d=record.data;if(d===null)return;
  if(!d||d.schema!==1||d.form!==key||!d.fields)throw new Error('Format draft tidak dikenali. Reset Form hanya jika kamu yakin ingin menghapus draft ini.');
- for(const id of draftFieldIds(key))if(typeof d.fields[id]==='string')$(id).value=d.fields[id];
+ for(const id of draftFieldIds(key))if(typeof d.fields[id]==='string'){const el=$(id),v=d.fields[id];if(el.tagName==='SELECT'&&v&&!Array.from(el.options).some(o=>o.value===v)){const opt=new Option(v+' (pilihan lama - periksa ulang)',v);opt.dataset.stale='true';el.add(opt);}el.value=v;}
  for(const id of (key==='p2h'?['p-person','p-role','p-plate']:key==='clean'?['c-driver','c-plate']:[passField(key,'plate')]))syncOtherInput(id);
  const prefix=key==='p2h'?'P2H':key==='clean'?'CLEAN':key;const id=typeof d.id==='string'&&new RegExp('^'+prefix+'-[0-9]{8}-[A-Z0-9]{1,20}$').test(d.id)?d.id:null;
  slot.pending=!!(d.pending&&id);
@@ -791,7 +774,7 @@ async function restoreDraft(key,record){
   state.pId=id;state.pPhotos=restoredPhotos(d.photos,ITEMS.map(i=>String(i.row)));
   for(const item of ITEMS){const row=Number(item.row),check=d.checks?.[row],el=document.querySelector(`[data-row="${row}"]`);if(['ok','nok'].includes(check?.status)){el.querySelector(`input[value="${check.status}"]`).checked=true;const nok=check.status==='nok';el.classList.toggle('is-nok',nok);el.querySelector('.check-note').hidden=!nok;if(row===APAR_ROW)$('p-apar-expiry').required=!nok;}if(typeof check?.note==='string')el.querySelector('.check-note').value=check.note.slice(0,72);updatePhotoRow(row);}
   clearSignature();if(validDraftImage(d.signature,'image/png',3000000)){const img=new Image();img.src=d.signature;await img.decode();sigCtx.drawImage(img,0,0,sigCanvas.width,sigCanvas.height);state.signatureSigned=true;}
-  if([2,3].includes(d.step)||slot.pending){try{reviewP2H();if(d.step===3||slot.pending)setStep(3);}catch(_){delete state.reviewed.p2h;setStep(1);}}else setStep(1);
+  if([2,3].includes(d.step)||slot.pending){try{reviewP2H();if(d.step===3||slot.pending)setStep(3);}catch(_){delete state.reviewed.p2h;if(!slot.pending)clearSignature();setStep(1);}}else setStep(1);
  }else if(key==='clean'){state.cId=id;state.cPhotos=restoredPhotos(d.photos,window.FleetPdf.cleanAreas.map(a=>a.key));renderClean();if(d.step===2||slot.pending){try{reviewOther(key);}catch(_){delete state.reviewed[key];setFormStep(key,1);}}}
  else{const draft=state.passDrafts[key];draft.id=id;draft.photos=restoredPhotos(d.photos,[...window.FleetPdf.passAreas[key].filter(a=>a.key!=='inside').map(a=>a.key),...window.FleetPdf.passChecks.map(c=>'detail_'+c.key)]);for(const c of window.FleetPdf.passChecks){if(['ya','tidak'].includes(d.conditions?.[c.key]))draft.conditions[c.key]=d.conditions[c.key];if(draft.conditions[c.key]==='ya'&&typeof d.notes?.[c.key]==='string')draft.notes[c.key]=d.notes[c.key].slice(0,150);}renderPassPhotos(key);if(d.step===2||slot.pending){try{reviewOther(key);}catch(_){delete state.reviewed[key];setFormStep(key,1);}}}
  slot.status='restored';
@@ -802,7 +785,7 @@ async function initializeDrafts(){
   const records=await readDrafts(db);for(const key of DRAFT_KEYS){const rec=records.find(r=>r.key===key);if(rec)try{await restoreDraft(key,rec);}catch(e){draftSlots[key].status='error';draftSlots[key].error=e.message;}draftSlots[key].loaded=true;}
  }catch(e){draftDb?.close();draftDb=null;draftStoreError=e.message+' Data hanya ada dalam sesi ini.';}finally{clearTimeout(timer);draftRestoring=false;draftBooting=false;updateDraftLocks();}
  try{const last=JSON.parse(sessionStorage.getItem('fleetcheck-last-form')||'null');if(last&&['p2h','clean','pass'].includes(last.view)){if(passModes.includes(last.mode))switchPassMode(last.mode);setView(last.view);}}catch(_){}
- updateDraftLocks();updateDraftStatus();
+ updateDraftLocks();updateDraftStatus();if(masterDeferred){updateMasterDropdowns();masterDeferred=false;}void refreshMasters();
 }
 async function prepareDraftSubmit(key){
  const slot=draftSlots[key];if(draftBooting||slot.conflict)throw new Error('Draft belum siap atau telah berubah di tab lain.');
@@ -835,6 +818,108 @@ function wireDraftEvents(){
  window.addEventListener('pagehide',()=>{if(state.signing&&state.signatureSigned)markDraft('p2h');});
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&state.signing&&state.signatureSigned)markDraft('p2h');});
  void initializeDrafts();
+}
+
+/* R4.0 master data: no secrets or editable master list in the deployed JS.
+   Only the active list is cached locally. Admin credentials live in memory until
+   leaving the workspace / idle timeout; every mutation is authorized server-side. */
+const MASTER_SCHEMA=1;
+const MASTER_CACHE_KEY='fleetcheck-active-master-v1:'+location.pathname.replace(/[^/]*$/,'');
+const emptyMaster=()=>({personRoles:[],roles:[],plates:[],cleaningTypes:[]});
+let masterLoaded=false,masterCached=false,masterRefreshPromise=null,masterDeferred=false,masterNeedsReload=false;
+let masterAdmin=null,masterEntries=null,masterKind='personnel',masterEditing=null,masterTimer=null,masterUIBusy=false,masterEpoch=0;
+const masterNames={personnel:'Personel',roles:'Peran',vehicles:'Kendaraan',cleaning:'Jenis Pembersihan'};
+const masterFields=()=>({'p-person':MASTER.personRoles.map(x=>x.name),'c-driver':MASTER.personRoles.map(x=>x.name),'p-role':MASTER.roles,'p-plate':MASTER.plates,'c-plate':MASTER.plates,'pass-loading-plate':MASTER.plates,'pass-unloading-plate':MASTER.plates,'c-type':MASTER.cleaningTypes});
+function checkedMaster(m){
+ if(!m||!Array.isArray(m.personRoles)||!['roles','plates','cleaningTypes'].every(k=>Array.isArray(m[k])&&m[k].length<=2000&&m[k].every(v=>typeof v==='string'&&v&&v.length<=100))||m.personRoles.length>2000||!m.personRoles.every(p=>typeof p.name==='string'&&p.name&&p.name.length<=80&&m.roles.includes(p.role)))throw new Error('Format Master Data tidak valid.');
+ return m;
+}
+function readMasterCache(){try{const v=JSON.parse(localStorage.getItem(MASTER_CACHE_KEY)||'null');if(v&&v.schema===MASTER_SCHEMA){const checked=checkedMaster(v.master);masterCached=true;return checked;}}catch(_){}return emptyMaster();}
+function setMasterStatus(text,mode){const el=$('master-sync-status');el.textContent=text;el.dataset.status=mode;}
+function replaceMasterOptions(id,entries,keep=true){
+ const el=$(id);if(!el)return;const old=keep?el.value:'';
+ const placeholder=id==='c-type'?'-- Pilih jenis pembersihan --':el.options[0]?.textContent||'-- Pilih --';
+ el.replaceChildren(new Option(placeholder,''));for(const entry of entries)el.add(new Option(entry,entry));
+ if(id!=='c-type')el.add(new Option('Others - Isi manual',OTHER));
+ // Preserve exact historical draft selection, even if a master entry was edited
+ // or deactivated. Never silently convert it into an Others/manual selection.
+ if(old&&!Array.from(el.options).some(o=>o.value===old)){const opt=new Option(old+' (pilihan lama - periksa ulang)',old);opt.dataset.stale='true';el.add(opt);}
+ el.value=old;if(id!=='c-type')syncOtherInput(id);
+}
+function updateMasterDropdowns(){for(const [id,entries] of Object.entries(masterFields()))replaceMasterOptions(id,entries);}
+function applyMasterResponse(r){
+ if(r.masterSchemaVersion!==MASTER_SCHEMA)throw new Error('Backend belum mendukung Master Data R4.0. Update Code.gs dan deploy New version.');
+ MASTER=checkedMaster(r.master);masterLoaded=true;masterCached=true;
+ try{localStorage.setItem(MASTER_CACHE_KEY,JSON.stringify({schema:MASTER_SCHEMA,master:MASTER}));}catch(_){}
+ if(draftBooting||state.active){masterDeferred=true;}else{updateMasterDropdowns();masterDeferred=false;}
+ setMasterStatus('Master Data terbaru dimuat dari Google Sheets.','ok');
+}
+async function refreshMasters(){
+ if(masterRefreshPromise)return masterRefreshPromise;
+ if(state.active){masterDeferred=true;return;}
+ setMasterStatus('Memuat pilihan Master Data...','loading');
+ masterRefreshPromise=(async()=>{try{applyMasterResponse(await postGAS({action:'getMaster'}));}catch(e){masterLoaded=false;setMasterStatus((masterCached?'Menggunakan cache master terakhir. ':'Master Data belum tersedia. ')+e.message+' • Coba Muat Ulang.','error');}finally{masterRefreshPromise=null;}})();return masterRefreshPromise;
+}
+function ensureMasterChoice(id,v,key){
+ // A pending retry can confirm the prior committed record even when a master
+ // changed. The backend checks existing IDs before validating a NEW record.
+ if(draftSlots[key]?.pending||(!masterLoaded&&!masterCached))return;
+ if(v&&value(id)!==OTHER&&!masterFields()[id]?.includes(v))validationError('Pilihan '+(id==='c-type'?'jenis pembersihan':'master')+' sudah berubah / tidak aktif. Pilih ulang.',()=>$(id));
+}
+function formMasterSelection(ids){return Object.fromEntries(Object.entries(ids).map(([k,id])=>[k,value(id)!==OTHER]));}
+async function recoverMasterRejected(key,e){
+ if(e.code!=='MASTER_SELECTION_CHANGED')return false;
+ // Server guarantees this rejection happened before any new report write.
+ draftSlots[key].pending=false;delete state.reviewed[key];if(key==='p2h')clearSignature();setFormStep(key,1);await queueDraft(key,snapshotDraft(key));
+ masterNeedsReload=true;return true;
+}
+function masterMessage(text,error=false){const el=$('master-message');el.textContent=text;el.classList.toggle('alert',error);el.hidden=!text;}
+function lockMaster(){masterEpoch++;clearTimeout(masterTimer);masterAdmin=null;masterEntries=null;masterEditing=null;$('master-code').value='';$('master-actor').value='';$('master-login').hidden=false;$('master-admin-panel').hidden=true;$('master-editor').hidden=true;$('master-rows').replaceChildren();masterMessage('');}
+function keepMasterSession(){clearTimeout(masterTimer);masterTimer=setTimeout(()=>{if(masterUIBusy){keepMasterSession();return;}lockMaster();masterMessage('Sesi admin berakhir. Masukkan kode kembali.');},300000);}
+function masterBusy(flag){masterUIBusy=flag;for(const el of $('master-view').querySelectorAll('button,input,select'))el.disabled=flag;}
+function showMasterAdmin(r){
+ if(!r.entries||!Object.keys(masterNames).every(k=>Array.isArray(r.entries[k])))throw new Error('Respons admin tidak valid.');
+ applyMasterResponse(r);masterEntries=r.entries;$('master-login').hidden=true;$('master-admin-panel').hidden=false;$('master-code').value='';keepMasterSession();renderMasterTable();
+}
+async function masterAdminRequest(action,extra={}){if(!masterAdmin)throw new Error('Masuk Master Data terlebih dahulu.');return postGAS({action,actor:masterAdmin.actor,masterCode:masterAdmin.code,...extra});}
+async function loginMaster(){
+ if(masterUIBusy||state.active)return;const actor=value('master-actor'),code=$('master-code').value.trim();if(!actor||code.length<16){masterMessage('Isi nama admin dan kode minimal 16 karakter.',true);return;}
+ const epoch=masterEpoch;masterBusy(true);masterMessage('Memeriksa akses administrator...');
+ try{const r=await postGAS({action:'adminMaster',actor,masterCode:code});if(epoch!==masterEpoch||state.view!=='master')return;masterAdmin={actor,code};showMasterAdmin(r);masterMessage('Akses pengelolaan aktif.');}catch(e){if(epoch===masterEpoch){$('master-code').value='';masterMessage(e.message,true);}}finally{masterBusy(false);}
+}
+function renderMasterTable(){
+ if(!masterEntries)return;
+ for(const b of document.querySelectorAll('[data-master-tab]')){b.classList.toggle('active',b.dataset.masterTab===masterKind);b.setAttribute('aria-selected',String(b.dataset.masterTab===masterKind));}
+ $('master-table-title').textContent='Master '+masterNames[masterKind];$('master-role-th').hidden=masterKind!=='personnel';
+ const query=value('master-search').toLowerCase(),status=value('master-status-filter'),all=masterEntries[masterKind],rows=all.filter(r=>(!status||r.status===status)&&(!query||r.label.toLowerCase().includes(query)));
+ $('master-count').textContent=`${rows.length} dari ${all.length} data • ${all.filter(r=>r.status==='ACTIVE').length} aktif`;
+ const tbody=$('master-rows');tbody.replaceChildren();
+ if(!rows.length){const tr=tbody.insertRow();const td=tr.insertCell();td.colSpan=masterKind==='personnel'?5:4;td.textContent='Tidak ada data sesuai filter.';return;}
+ rows.forEach((r,i)=>{const tr=tbody.insertRow();tr.insertCell().textContent=String(i+1);tr.insertCell().textContent=r.label;
+  if(masterKind==='personnel')tr.insertCell().textContent=masterEntries.roles.find(x=>x.id===r.roleId)?.label||'—';
+  const st=document.createElement('span');st.className='pill '+(r.status==='ACTIVE'?'ok':'nok');st.textContent=r.status==='ACTIVE'?'Active':'Inactive';tr.insertCell().append(st);
+  const actions=tr.insertCell();actions.className='master-row-actions';const edit=document.createElement('button');edit.type='button';edit.className='btn btn-ghost btn-small';edit.textContent='Edit';edit.onclick=()=>openMasterEditor(r);const toggle=document.createElement('button');toggle.type='button';toggle.className='btn btn-ghost btn-small';toggle.textContent=r.status==='ACTIVE'?'Nonaktifkan':'Aktifkan';toggle.onclick=()=>toggleMaster(r);actions.append(edit,toggle);
+ });
+}
+function openMasterEditor(row=null){
+ if(masterUIBusy||!masterAdmin)return;keepMasterSession();masterEditing={kind:masterKind,row};$('master-editor-title').textContent=(row?'Edit ':'Tambah ')+masterNames[masterKind];$('master-label').maxLength={personnel:80,roles:30,vehicles:24,cleaning:60}[masterKind];$('master-label').value=row?.label||'';
+ $('master-role-field').hidden=masterKind!=='personnel';const sel=$('master-role');sel.replaceChildren(new Option('-- Pilih peran aktif --',''));for(const r of masterEntries.roles.filter(r=>r.status==='ACTIVE'||r.id===row?.roleId))sel.add(new Option(r.label+(r.status==='INACTIVE'?' (Inactive)':''),r.id));sel.value=row?.roleId||'';$('master-editor').hidden=false;$('master-label').focus();
+}
+async function mutateMaster(extra){
+ if(!masterAdmin||masterUIBusy||state.active)return;const epoch=masterEpoch;masterBusy(true);masterMessage('Menyimpan perubahan Master Data...');
+ try{const r=await masterAdminRequest('mutateMaster',extra);if(epoch!==masterEpoch||state.view!=='master')return;showMasterAdmin(r);masterEditing=null;$('master-editor').hidden=true;masterMessage('Perubahan tersimpan dan daftar dropdown diperbarui.');}
+ catch(e){if(epoch===masterEpoch){masterMessage(e.message+' Jika respons terputus, muat ulang data sebelum mencoba lagi.',true);}}
+ finally{masterBusy(false);}
+}
+function saveMasterEditor(){if(!masterEditing)return;const {kind,row}=masterEditing,label=value('master-label'),roleId=kind==='personnel'?value('master-role'):'';if(!label||(kind==='personnel'&&!roleId)){masterMessage('Lengkapi nilai dan peran personel.',true);return;}void mutateMaster({kind,operation:row?'edit':'add',id:row?.id,revision:row?.revision,label,roleId});}
+function toggleMaster(row){const status=row.status==='ACTIVE'?'INACTIVE':'ACTIVE';if(confirm(`${status==='INACTIVE'?'Nonaktifkan':'Aktifkan kembali'} ${row.label}? Laporan lama tidak diubah.`))void mutateMaster({kind:masterKind,operation:'status',id:row.id,revision:row.revision,status});}
+async function reloadMasterAdmin(){if(!masterAdmin||masterUIBusy)return;const epoch=masterEpoch;masterBusy(true);try{const r=await masterAdminRequest('adminMaster');if(epoch===masterEpoch&&state.view==='master'){showMasterAdmin(r);$('master-editor').hidden=true;masterEditing=null;masterMessage('Master Data dimuat ulang.');}}catch(e){if(epoch===masterEpoch)masterMessage(e.message,true);}finally{masterBusy(false);}}
+function wireMasterUI(){
+ $('master-unlock').onclick=loginMaster;$('master-lock').onclick=lockMaster;$('master-reload').onclick=reloadMasterAdmin;$('master-add').onclick=()=>openMasterEditor();$('master-save').onclick=saveMasterEditor;$('master-cancel').onclick=()=>{$('master-editor').hidden=true;masterEditing=null;};$('master-sync').onclick=refreshMasters;
+ $('master-search').oninput=renderMasterTable;$('master-status-filter').onchange=renderMasterTable;
+ for(const b of document.querySelectorAll('[data-master-tab]'))b.onclick=()=>{masterKind=b.dataset.masterTab;$('master-editor').hidden=true;masterEditing=null;$('master-search').value='';renderMasterTable();};
+ $('master-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void loginMaster();}};
+ window.addEventListener('pagehide',lockMaster);
 }
 
 init();
