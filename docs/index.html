@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
   <meta name="description" content="FleetCheck: inspeksi kendaraan, kebersihan truck, loading/unloading pass, dokumentasi kamera langsung, dan arsip PDF.">
-  <meta name="fleetcheck-build" content="R4.0">
+  <meta name="fleetcheck-build" content="R4.1">
   <title>FleetCheck • Vehicle Inspection &amp; Control System</title>
   <link rel="stylesheet" href="styles.css?v=4.0">
   <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
@@ -13,7 +13,7 @@
   <script defer src="master-map.js?v=3.4"></script>
   <script defer src="pdf-reports.js?v=3.11"></script>
   <script defer src="history-zip.js?v=3.6"></script>
-  <script defer src="app.js?v=4.0"></script>
+  <script defer src="app.js?v=4.1"></script>
 </head>
 <body>
   <header class="topbar">
@@ -151,7 +151,7 @@
           <div class="notice"><span>▤</span><div><b>Kelola pilihan dropdown</b><p>Perubahan berlaku untuk pengisian baru. Laporan dan PDF lama tidak diubah. Data Inactive tidak tersedia pada dropdown baru.</p></div></div>
           <div id="master-login" class="master-card">
             <div class="section-title"><div><span>🔒</span><b>Verifikasi Administrator</b></div></div>
-            <div class="fields-grid"><label>Nama Administrator *<input id="master-actor" maxlength="80" autocomplete="off" placeholder="Nama Anda"></label><label>Kode Akses Master Data *<input id="master-code" type="password" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Kode khusus Master Data"></label></div>
+            <div class="fields-grid"><label>Nama Administrator *<input id="master-actor" maxlength="80" autocomplete="off" placeholder="Nama administrator terdaftar"></label><label>Kode Akses Master Data *<input id="master-code" type="password" maxlength="256" autocomplete="off" spellcheck="false" placeholder="Kode khusus Master Data"></label></div>
             <p class="master-help">Kode terpisah dari kode hapus laporan. Tidak disimpan pada draft atau browser.</p>
             <div class="actions"><button type="button" class="btn btn-primary" id="master-unlock">Masuk Master Data</button></div>
           </div>
@@ -186,7 +186,7 @@
       <h3 id="delete-title">Verifikasi Akhir Penghapusan</h3>
       <p id="delete-desc"></p>
       <p>Ketik <b>HAPUS</b>, isi nama pelaksana dan masukkan kode akses petugas. Baris laporan dan evidence akan dihapus dari Google Sheets. File PDF dan foto dipindahkan ke <b>Trash Google Drive</b>. Catatan audit tetap ada.</p>
-      <label class="field-label">Nama pelaksana penghapusan<input id="delete-actor" maxlength="80" placeholder="Nama Anda"></label>
+      <label class="field-label">Nama pelaksana penghapusan<input id="delete-actor" maxlength="80" placeholder="Nama administrator terdaftar"></label>
       <label class="field-label">Kode akses admin untuk hapus<input id="delete-access-code" type="password" autocomplete="off" spellcheck="false" placeholder="Kode akses disediakan admin"></label>
       <p id="delete-error" class="alert" hidden role="alert"></p>
       <label class="field-label">Ketik HAPUS<input id="delete-phrase" autocomplete="off" spellcheck="false" placeholder="HAPUS"></label>
